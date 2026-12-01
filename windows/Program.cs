@@ -47,8 +47,8 @@ static class Program
             if (needsSettings || args.Contains("--settings"))
             {
                 using var settings = new SettingsDialog(config, configPath);
-                if (settings.ShowDialog() != DialogResult.OK) return;
-                config = settings.Result!;
+                if (settings.ShowDialog() == DialogResult.OK) config = settings.Result!;
+                else if (needsSettings) return;
             }
             Application.Run(new BridgeForm(config, configPath));
         }
