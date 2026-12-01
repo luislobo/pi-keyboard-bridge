@@ -80,7 +80,9 @@ Transfer the output securely and save it on Windows as:
 
 Alternatively, enter those fields in the Windows app's first-run Settings dialog. The export contains a private pairing token: do not commit it or TLS private keys to Git.
 
-## Build and run Windows
+## Download, build, and run Windows
+
+Download `PiKeyboardBridge-win-x64.exe` from [GitHub Releases](https://github.com/luislobo/pi-keyboard-bridge/releases). The executable bundles .NET and runs without an installer. Pairing settings are stored separately under `%LOCALAPPDATA%\PiKeyboardBridge`.
 
 Build with the .NET 10 SDK. A framework-dependent build requires the .NET 10 Windows Desktop Runtime.
 
@@ -141,6 +143,10 @@ Check the address, Wi-Fi reachability, and TCP port 24850 if Windows cannot conn
 To restore host mode, stop/disable `pi-kvm` and `pi-kvm-gadget`, restore `/var/backups/pi-kvm/config.before-usb-device.txt` to the boot configuration location used by your OS (`/boot/config.txt` or `/boot/firmware/config.txt`), reboot, then reconnect the hub. Existing OS files and user accounts are retained by the installer.
 
 ## Checks
+
+[GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) runs the Pi tests and builds and checks the portable Windows x64 executable on pushes to `main`, pull requests to `main`, and manual runs. Each successful Windows job uploads the executable and its SHA-256 checksum.
+
+Push a version tag in the form `v1.2.3` to create a GitHub Release after both jobs pass. Install the Pi component separately using the release's source archive or a checkout of its tag.
 
 ```sh
 cd pi

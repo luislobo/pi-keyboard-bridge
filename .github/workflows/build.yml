@@ -1,0 +1,111 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pi:
+    name: Raspberry Pi checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Run tests and check installer syntax
+        working-directory: pi
+        run: |
+          python -m unittest -v
+          python -m compileall -q .
+          for script in *.sh; do bash -n "$script"; done
+
+  windows:
+    name: Windows x64 portable build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish self-contained executable
+        shell: pwsh
+        run: |
+          dotnet publish windows/PiKvm.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem -LiteralPath publish -File -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'PiKeyboardBridge.exe') {
+            throw 'Expected a single portable executable.'
+          }
+      - name: Run settings checks from the executable
+        shell: pwsh
+        run: |
+          $result = Join-Path $env:RUNNER_TEMP 'pi-bridge-settings.json'
+          $process = Start-Process -FilePath './publish/PiKeyboardBridge.exe' -ArgumentList @('--check-settings', ('"' + $result + '"')) -WindowStyle Hidden -PassThru
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill()
+            throw 'Settings checks timed out.'
+          }
+          if (Test-Path -LiteralPath $result) {
+            $report = Get-Content -LiteralPath $result -Raw
+            Write-Host $report
+          }
+          if ($process.ExitCode -ne 0 -or -not $report -or (ConvertFrom-Json $report).passed -ne $true) {
+            throw 'Settings checks failed.'
+          }
+      - name: Prepare the download and checksum
+        shell: pwsh
+        run: |
+          $asset = 'PiKeyboardBridge-win-x64.exe'
+          Move-Item -LiteralPath './publish/PiKeyboardBridge.exe' -Destination "./publish/$asset"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "./publish/$asset").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path publish) "$asset.sha256"), "$hash  $asset`n")
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PiKeyboardBridge-win-x64
+          path: publish/
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [pi, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check version tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Release tags must look like v1.2.3.'
+            exit 1
+          fi
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: PiKeyboardBridge-win-x64
+          path: release
+      - name: Verify and publish the tested build
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check PiKeyboardBridge-win-x64.exe.sha256
+          gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" PiKeyboardBridge-win-x64.exe PiKeyboardBridge-win-x64.exe.sha256
