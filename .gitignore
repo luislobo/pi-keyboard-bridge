@@ -1,5 +1,8 @@
 windows/bin/
 windows/obj/
+build/
+dist/
+*.spec
 private/
 *.pyc
 __pycache__/

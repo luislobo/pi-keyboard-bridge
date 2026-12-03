@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="500" viewBox="0 0 1160 500" role="img" aria-labelledby="title desc">
+  <title id="title">Pi Keyboard Bridge architecture</title>
+  <desc id="desc">A local Windows, Linux or macOS client sends keyboard and mouse input over paired TLS to a Raspberry Pi, which presents a standard USB keyboard and mouse to a separate target computer.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#0b1529"/><stop offset="1" stop-color="#12243b"/></linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#263952" stroke-opacity=".35"/></pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="m0 0 10 5-10 5z" fill="#81d9ed"/></marker>
+  </defs>
+  <rect width="1160" height="500" rx="24" fill="url(#background)"/>
+  <rect width="1160" height="500" rx="24" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Helvetica, sans-serif">
+    <text x="48" y="69" fill="#f3f8ff" font-size="44" font-weight="700">Pi Keyboard Bridge</text>
+    <text x="50" y="107" fill="#aac0d7" font-size="20">Share one keyboard and mouse with a second computer.</text>
+    <g fill="#14263e" stroke="#3a5977">
+      <rect x="48" y="151" width="266" height="218" rx="18"/><rect x="447" y="151" width="266" height="218" rx="18"/><rect x="846" y="151" width="266" height="218" rx="18"/>
+    </g>
+    <g fill="none" stroke="#81d9ed" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="70" y="174" width="48" height="31" rx="4"/><path d="M94 205v9m-11 0h22"/>
+      <rect x="472" y="175" width="43" height="35" rx="5"/><path d="M479 183h29m-29 7h16m-16 7h22m12-10h7m-7 12h7"/>
+      <rect x="871" y="173" width="46" height="34" rx="4"/><path d="m866 213 5-6m46 0 5 6zm-56 0h56"/>
+      <path d="M325 260h109m291 0h109" marker-end="url(#arrow)"/>
+    </g>
+    <g fill="#eff7ff" font-size="24" font-weight="700">
+      <text x="71" y="253">Local computer</text><text x="471" y="253">Raspberry Pi</text><text x="870" y="253">USB target</text>
+    </g>
+    <g fill="#aec5db" font-size="18">
+      <text x="71" y="286">Windows · Linux · macOS</text><text x="71" y="316">Captures input when selected</text>
+      <text x="471" y="286">Paired input receiver</text><text x="471" y="316">USB keyboard + mouse</text>
+      <text x="870" y="286">Mac or other USB host</text><text x="870" y="316">Uses built-in USB HID support</text>
+    </g>
+    <g fill="#81d9ed" font-size="17" font-weight="700" text-anchor="middle"><text x="380" y="243">LAN / TLS</text><text x="779" y="243">USB HID</text></g>
+    <rect x="48" y="398" width="1064" height="58" rx="12" fill="#103733" stroke="#2c7169"/>
+    <text x="73" y="434" fill="#b9f1e2" font-size="19">Local is the default. The Pi releases held keys and buttons when the connection drops.</text>
+  </g>
+</svg>

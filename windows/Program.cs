@@ -56,6 +56,19 @@ static class Program
     }
     public static async Task<SslStream> Connect(Config c, CancellationToken ct)
     {
+        if (!c.Host.Equals("auto", StringComparison.OrdinalIgnoreCase)) return await ConnectEndpoint(c, ct);
+        await foreach (var endpoint in Discovery.Find(ct))
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(TimeSpan.FromMilliseconds(1200));
+            try { return await ConnectEndpoint(c with { Host = endpoint.Address.ToString(), Port = endpoint.Port }, attempt.Token); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is SocketException or IOException or System.Security.Authentication.AuthenticationException or OperationCanceledException) { }
+        }
+        ct.ThrowIfCancellationRequested();
+        throw new IOException("No Pi with the paired certificate was found. Check the network or enter its address.");
+    }
+    static async Task<SslStream> ConnectEndpoint(Config c, CancellationToken ct)
+    {
         var tcp = new TcpClient { NoDelay = true };
         try
         {
@@ -189,16 +202,16 @@ sealed class BridgeForm : Form
         Text = "Pi Keyboard Bridge"; ClientSize = new Size(550, 300); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
         Controls.Add(statusLabel);
         var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 65, Padding = new Padding(12) };
-        var win = new Button { Text = "Use Windows", AutoSize = true, Height = 36 };
+        var win = new Button { Text = "Use Local", AutoSize = true, Height = 36 };
         var mac = new Button { Text = "Use Mac", AutoSize = true, Height = 36 };
         var exit = new Button { Text = "Exit", AutoSize = true, Height = 36 };
         var settingsButton = new Button { Text = "Settings…", AutoSize = true, Height = 36 };
         row.Controls.AddRange([win, mac, settingsButton, exit]); Controls.Add(row);
         Controls.Add(new Label { Dock = DockStyle.Bottom, Height = 65, Padding = new Padding(14, 0, 14, 0), Text = "Use the Pi buttons or select a target here.\nEmergency return: Ctrl + Alt + F12\nClosing this window keeps the bridge in the system tray." });
-        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Pi Bridge: Windows", Visible = true };
+        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Pi Bridge: Local", Visible = true };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
-        menu.Items.Add("Use Windows", null, (_, _) => SelectWindows());
+        menu.Items.Add("Use Local", null, (_, _) => SelectLocal());
         menu.Items.Add("Use Mac", null, (_, _) => SelectMac());
         menu.Items.Add("Settings…", null, async (_, _) => await OpenSettings());
         menu.Items.Add("Exit", null, (_, _) => Exit());
@@ -208,7 +221,7 @@ sealed class BridgeForm : Form
         keyboardHook = Native.SetWindowsHookEx(13, keyboardProc, Native.GetModuleHandle(null), 0);
         mouseHook = Native.SetWindowsHookEx(14, mouseProc, Native.GetModuleHandle(null), 0);
         if (keyboardHook == 0 || mouseHook == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        win.Click += (_, _) => SelectWindows(); mac.Click += (_, _) => SelectMac(); exit.Click += (_, _) => Exit();
+        win.Click += (_, _) => SelectLocal(); mac.Click += (_, _) => SelectMac(); exit.Click += (_, _) => Exit();
         settingsButton.Click += async (_, _) => await OpenSettings();
         timer.Tick += (_, _) => Tick(); timer.Start();
         FormClosing += (_, e) => { if (!closing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
@@ -217,7 +230,7 @@ sealed class BridgeForm : Form
     {
         if (editingSettings) return;
         editingSettings = true;
-        SelectWindows();
+        SelectLocal();
         var previous = link;
         previous.Dispose();
         try
@@ -233,12 +246,12 @@ sealed class BridgeForm : Form
             editingSettings = false;
         }
     }
-    void SelectWindows()
+    void SelectLocal()
     {
         localReturn = true; StopCapture(); link.Send(new { type = "select", target = "windows" });
     }
     void SelectMac() { if (!editingSettings) link.Send(new { type = "select", target = "mac" }); }
-    void Exit() { SelectWindows(); closing = true; Close(); }
+    void Exit() { SelectLocal(); closing = true; Close(); }
     void StartCapture()
     {
         Native.GetCursorPos(out restore);
@@ -261,10 +274,10 @@ sealed class BridgeForm : Form
         if (!want) StopCapture();
         else if (!capture && physical.Count == 0 && (Native.GetAsyncKeyState(1) & 0x8000) == 0 && (Native.GetAsyncKeyState(2) & 0x8000) == 0 && (Native.GetAsyncKeyState(4) & 0x8000) == 0 && (Native.GetAsyncKeyState(5) & 0x8000) == 0 && (Native.GetAsyncKeyState(6) & 0x8000) == 0) StartCapture();
         if (capture && (dx != 0 || dy != 0 || wheel != 0 || pan != 0)) SendMouse();
-        string text = !link.Fresh ? "Windows active — connecting to Pi…\n" + link.State.Fault : capture ? "MAC ACTIVE\nKeyboard and mouse go to the Mac over USB." : link.State.Ready ? "WINDOWS ACTIVE\nMac USB is connected and ready." : "WINDOWS ACTIVE\nPi connected. Waiting for Mac USB connection.";
+        string text = !link.Fresh ? "Local active — connecting to Pi…\n" + link.State.Fault : capture ? "MAC ACTIVE\nKeyboard and mouse go to the Mac over USB." : link.State.Ready ? "LOCAL ACTIVE\nMac USB is connected and ready." : "LOCAL ACTIVE\nPi connected. Waiting for Mac USB connection.";
         if (want && !capture) text = "Release all keys and mouse buttons\nto switch to the Mac.";
         text += "\nPi: " + config.Host + ":" + config.Port;
-        if (text != lastStatus) { statusLabel.Text = text; lastStatus = text; tray.Text = capture ? "Pi Bridge: MAC — Ctrl+Alt+F12 returns" : "Pi Bridge: Windows"; }
+        if (text != lastStatus) { statusLabel.Text = text; lastStatus = text; tray.Text = capture ? "Pi Bridge: MAC — Ctrl+Alt+F12 returns" : "Pi Bridge: Local"; }
     }
     void SendKeys()
     {
@@ -287,7 +300,7 @@ sealed class BridgeForm : Form
         int vk = (int)k.vkCode;
         if (down) physical.Add(vk); else physical.Remove(vk);
         if (down && vk == 0x7B && physical.Any(x => x is 0xA2 or 0xA3 or 0x11) && physical.Any(x => x is 0xA4 or 0xA5 or 0x12))
-        { SelectWindows(); return 1; }
+        { SelectLocal(); return 1; }
         if (capture && (!link.Fresh || !link.State.Ready)) StopCapture();
         if (!capture) return Native.CallNextHookEx(0, code, wParam, lParam);
         byte usage = KeyMap.Usage((int)k.scanCode, (k.flags & 1) != 0, vk);

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="320" viewBox="0 0 1160 320" role="img" aria-labelledby="title desc">
+  <title id="title">Find and verify the paired Pi</title>
+  <desc id="desc">Broadcast a local UDP query, collect candidate addresses, match the saved certificate and send the pairing token over TLS.</desc>
+  <rect width="1160" height="320" rx="24" fill="#101c31"/>
+  <g font-family="Segoe UI, Helvetica, sans-serif">
+    <text x="46" y="65" fill="#f3f8ff" font-size="38" font-weight="700">Find the paired Pi</text>
+    <text x="48" y="101" fill="#adc5dc" font-size="19">Auto discovery follows address changes on the local network.</text>
+    <g fill="#1a2d47" stroke="#3a5977">
+      <rect x="45" y="133" width="246" height="130" rx="13"/><rect x="319" y="133" width="246" height="130" rx="13"/>
+      <rect x="593" y="133" width="246" height="130" rx="13"/><rect x="867" y="133" width="246" height="130" rx="13"/>
+    </g>
+    <g fill="#81d9ed" font-size="14" font-weight="700">
+      <text x="64" y="160">01 / DISCOVER</text><text x="338" y="160">02 / REPLY</text><text x="612" y="160">03 / VERIFY</text><text x="886" y="160">04 / PAIR</text>
+    </g>
+    <g fill="#eff7ff" font-size="23" font-weight="700">
+      <text x="64" y="195">Ask on the LAN</text><text x="338" y="195">Get Pi addresses</text><text x="612" y="195">Match certificate</text><text x="886" y="195">Start TLS session</text>
+    </g>
+    <g fill="#adc5dc" font-size="16">
+      <text x="64" y="231">UDP broadcast · port 24851</text><text x="338" y="231">Each Pi replies with its port</text>
+      <text x="612" y="231">Compare the saved fingerprint</text><text x="886" y="231">Send token over verified TLS</text>
+    </g>
+  </g>
+</svg>

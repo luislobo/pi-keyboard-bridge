@@ -79,10 +79,47 @@ jobs:
           path: publish/
           if-no-files-found: error
 
+  desktop:
+    name: Desktop build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-22.04, target: linux-x64}
+          - {runner: macos-15, target: macos-arm64}
+          - {runner: macos-15-intel, target: macos-x64}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Build, check and package desktop executable
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          python -m pip install -r desktop/requirements.txt
+          python -m PyInstaller --noconfirm --onefile --name pi-keyboard-bridge desktop/client.py
+          SDL_VIDEODRIVER=dummy ./dist/pi-keyboard-bridge --smoke-test
+          mkdir upload
+          name="PiKeyboardBridge-$TARGET.tar.gz"
+          tar -czf "upload/$name" -C dist pi-keyboard-bridge
+          cd upload
+          shasum -a 256 "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PiKeyboardBridge-${{ matrix.target }}
+          path: upload/
+          if-no-files-found: error
+
   release:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [pi, windows]
+    needs: [pi, windows, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -98,8 +135,9 @@ jobs:
           fi
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: PiKeyboardBridge-win-x64
+          pattern: PiKeyboardBridge-*
           path: release
+          merge-multiple: true
       - name: Verify and publish the tested build
         working-directory: release
         env:
@@ -107,5 +145,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum --check PiKeyboardBridge-win-x64.exe.sha256
-          gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" PiKeyboardBridge-win-x64.exe PiKeyboardBridge-win-x64.exe.sha256
+          sha256sum --check ./*.sha256
+          gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" ./*.exe ./*.tar.gz ./*.sha256

@@ -1,10 +1,8 @@
 # Pi Keyboard Bridge
 
-Share a Windows keyboard and mouse with a Mac through a Raspberry Pi Zero W:
+Share a keyboard and mouse from Windows, Linux, or macOS with a second computer through a Raspberry Pi Zero W.
 
-```text
-Keyboard + mouse → Windows app → Wi-Fi / TLS → Pi Zero W → USB → Mac
-```
+![Architecture showing the local client, Raspberry Pi, and USB target](docs/architecture.svg)
 
 The Mac sees a standard USB keyboard and mouse. No Mac software is required; macOS may ask to approve the accessory.
 
@@ -13,13 +11,14 @@ This is a personal prototype tested with a Pi Zero W Rev 1.1, Raspbian 10, and W
 ## Features
 
 - Windows tray controls for selecting Windows or Mac.
-- Editable Pi address, port, pairing token, and certificate fingerprint.
+- Automatic Pi discovery on the local network, with manual host and port available.
+- Portable Windows x64, Linux x64, and macOS Apple silicon and Intel builds.
 - **Settings → Test connection** verifies pairing and USB readiness.
 - **Save and connect** applies changes without rebuilding or restarting the app.
 - Emergency return to Windows: **Ctrl+Alt+F12**.
 - Optional Waveshare LCD HAT, joystick, and buttons.
 - TLS with certificate pinning and a random authentication token.
-- Windows is the startup default. Connection loss returns input locally and releases held USB keys/buttons.
+- Local is the startup default. Connection loss returns input locally and releases held USB keys/buttons.
 
 ## Hardware and wiring
 
@@ -64,21 +63,27 @@ cat /sys/class/udc/*/state
 
 `configured` means a USB host has enumerated the gadget; `not attached` means no USB host is connected.
 
-### Pair Windows
+### Pair a desktop client
 
-On the Pi, substitute its actual address:
+On the Pi, export the pairing settings. Use its IP address or hostname instead of `auto` if the network blocks broadcasts:
 
 ```sh
-sudo python3 /opt/pi-kvm/pi/export_pairing.py --host PI_ADDRESS
+sudo python3 /opt/pi-kvm/pi/export_pairing.py --host auto
 ```
 
-Transfer the output securely and save it on Windows as:
+Transfer the output securely and save it as `config.json` in the platform’s configuration directory:
 
-```text
-%LOCALAPPDATA%\PiKeyboardBridge\config.json
-```
+| Client | Configuration directory |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\PiKeyboardBridge` |
+| Linux | `$XDG_CONFIG_HOME/PiKeyboardBridge` or `~/.config/PiKeyboardBridge` |
+| macOS | `~/Library/Application Support/PiKeyboardBridge` |
 
 Alternatively, enter those fields in the Windows app's first-run Settings dialog. The export contains a private pairing token: do not commit it or TLS private keys to Git.
+
+![Discovery sequence showing UDP candidates and certificate verification](docs/discovery.svg)
+
+Discovery uses UDP port 24851 on the same IPv4 broadcast network. The Pi replies with its TLS port. Clients match the saved certificate fingerprint before sending the token. Existing v0.1 Pi installs need the updated receiver for discovery. The manual address still works with older receivers.
 
 ## Download, build, and run Windows
 
@@ -91,13 +96,21 @@ dotnet publish windows/PiKvm.csproj -c Release --no-self-contained -o "$env:LOCA
 & "$env:LOCALAPPDATA\PiKeyboardBridge\App\PiKeyboardBridge.exe"
 ```
 
-The app opens Settings if configuration is missing or invalid. Otherwise choose **Settings…** in the main window or tray menu. Update the address when DHCP changes or the same SD card moves to another Pi, then select **Save and connect**. Moving the same SD card preserves its pairing details.
+The app opens Settings if configuration is missing or invalid. Otherwise choose **Settings…** in the main window or tray menu. Enter `auto` as the address to follow the paired Pi when DHCP changes, then select **Save and connect**. Moving the same SD card preserves its pairing details.
 
 Input stays on Windows while Settings is open. **Test connection** checks settings without saving; Cancel reconnects with the previous configuration. The main window displays the current endpoint.
 
 Closing the window keeps the app in the tray. Choose **Exit** to stop it. Add a shortcut to your Windows Startup folder for automatic sign-in startup.
 
 Command-line options: `--settings` opens Settings at startup; `--config PATH` selects another settings file; `--probe OUTPUT.json` performs a non-interactive connection check.
+
+## Run on Linux or macOS
+
+Download the archive for your architecture from [GitHub Releases](https://github.com/luislobo/pi-keyboard-bridge/releases), extract it, and run `./pi-keyboard-bridge` in a terminal from your desktop session. The executable bundles Python. The Linux build targets x64 distributions with glibc 2.35 or newer and an SDL-compatible desktop. The macOS executables are unsigned by a Developer ID.
+
+The bridge window must be focused for these clients to capture input. Press **Return** in the window to use the USB target. Press **Escape**, **F12**, or switch away from the window to return to Local. Those two return keys are reserved while forwarding. The target must be a separate computer connected to the Pi via USB.
+
+Use `--config PATH` to load a different pairing file or `--host auto` to try discovery without editing the file. To build locally, install the dependencies in `desktop/requirements.txt` using Python 3.12 and run `python -m PyInstaller --onefile --name pi-keyboard-bridge desktop/client.py`.
 
 ## Operation
 
@@ -120,11 +133,11 @@ sudo bash pi/install.sh
 
 | Control | Action |
 | --- | --- |
-| KEY1 / GPIO21 | Windows |
-| KEY2 / GPIO20 | Mac |
-| KEY3 / GPIO16 | Windows / emergency return |
-| Joystick up / left | Windows |
-| Joystick down / right | Mac |
+| KEY1 / GPIO21 | Local |
+| KEY2 / GPIO20 | USB target |
+| KEY3 / GPIO16 | Local / emergency return |
+| Joystick up / left | Local |
+| Joystick down / right | USB target |
 | Joystick press | Toggle |
 
 Mac selection requires both the Windows client and USB host to be ready.
@@ -144,9 +157,9 @@ To restore host mode, stop/disable `pi-kvm` and `pi-kvm-gadget`, restore `/var/b
 
 ## Checks
 
-[GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) runs the Pi tests and builds and checks the portable Windows x64 executable on pushes to `main`, pull requests to `main`, and manual runs. Each successful Windows job uploads the executable and its SHA-256 checksum.
+[GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) runs the Pi tests and builds and checks the portable desktop executables on pushes to `main`, pull requests to `main`, and manual runs. Each successful build uploads its executable or archive and SHA-256 checksum.
 
-Push a version tag in the form `v1.2.3` to create a GitHub Release after both jobs pass. Install the Pi component separately using the release's source archive or a checkout of its tag.
+Push a version tag in the form `v1.2.3` to create a GitHub Release after all jobs pass. Install the Pi component separately using the release's source archive or a checkout of its tag.
 
 ```sh
 cd pi

@@ -56,13 +56,13 @@ class Display:
         self.text(7,6,'KEYBOARD + MOUSE')
         self.rect(0,19,128,1,(50,65,85))
         self.rect(4,25,120,25,(20,91,65) if target=='windows' else (25,35,50))
-        self.text(12,32,'WINDOWS',scale=2)
+        self.text(12,32,'LOCAL',scale=2)
         self.rect(4,54,120,25,(30,88,145) if target=='mac' else (25,35,50))
-        self.text(12,61,'MAC USB',scale=2)
+        self.text(12,61,'USB TARGET',scale=1)
         self.text(5,86,'PC '+('CONNECTED' if connected else 'OFFLINE'),(100,220,165) if connected else (255,180,90))
         self.text(5,97,'USB '+('READY' if ready else 'NOT CONNECTED'))
         self.text(5,109,address[:21],(150,165,185))
-        self.text(5,120,'1:WIN 2:MAC 3:WIN',(140,155,175))
+        self.text(5,120,'1:LOCAL 2:USB 3:LOCAL',(140,155,175))
         self.fb[:]=self.buffer
     def close(self):
         if self.tty is not None:

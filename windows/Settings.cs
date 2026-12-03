@@ -5,14 +5,14 @@ namespace PiKeyboardBridge;
 static class ConfigStore
 {
     public static readonly string DefaultPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PiKeyboardBridge", "config.json");
-    public static Config Empty => new("raspberrypi.local", 24850, "", "");
+    public static Config Empty => new("auto", 24850, "", "");
     public static Config Read(string path) => JsonSerializer.Deserialize<Config>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new ArgumentException("Settings file is empty.");
     public static Config Load(string path) => Validate(Read(path));
     public static Config Validate(Config c)
     {
         string host = (c.Host ?? "").Trim();
         if (host.Length == 0 || Uri.CheckHostName(host) == UriHostNameType.Unknown)
-            throw new ArgumentException("Enter a Pi IP address or hostname, without a URL or port.");
+            throw new ArgumentException("Enter auto, a Pi IP address, or a hostname.");
         if (c.Port is < 1 or > 65535) throw new ArgumentException("Port must be between 1 and 65535.");
         if (string.IsNullOrWhiteSpace(c.Token)) throw new ArgumentException("Enter the pairing token from this Pi.");
         string fingerprint = (c.CertificateSha256 ?? "").Replace(":", "").Replace(" ", "").Trim().ToUpperInvariant();
@@ -63,14 +63,14 @@ sealed class SettingsDialog : Form
             layout.Controls.Add(new Label { Text = label, AutoSize = true, Padding = new Padding(0, 5, 0, 0) }, 0, row);
             layout.Controls.Add(control, 1, row);
         }
-        var intro = new Label { Text = "Change the Pi connection here. Input stays on Windows while settings are open.", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 12) };
+        var intro = new Label { Text = "Change the Pi connection here. Input stays local while settings are open.", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 12) };
         layout.Controls.Add(intro, 0, 0); layout.SetColumnSpan(intro, 2);
         Add("Pi address", host, 1); Add("Port", port, 2);
         Add("Pairing token", token, 3); Add("Certificate SHA-256", fingerprint, 5);
         var showToken = new CheckBox { Text = "Show pairing token", AutoSize = true };
         showToken.CheckedChanged += (_, _) => token.UseSystemPasswordChar = !showToken.Checked;
         layout.Controls.Add(showToken, 1, 4);
-        var help = new Label { Text = "When moving the same SD card, usually only the address changes.\nKeep the existing pairing token and certificate fingerprint.", AutoSize = true, Padding = new Padding(0, 6, 0, 10) };
+        var help = new Label { Text = "Enter auto to discover the paired Pi. Manual addresses also work.\nThe port field applies to manual addresses.", AutoSize = true, Padding = new Padding(0, 6, 0, 10) };
         layout.Controls.Add(help, 0, 6); layout.SetColumnSpan(help, 2);
         layout.Controls.Add(feedback, 0, 7); layout.SetColumnSpan(feedback, 2);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 10, 0, 0) };

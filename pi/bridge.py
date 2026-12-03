@@ -13,6 +13,7 @@ import socket
 import ssl
 import struct
 import time
+from discovery import Discovery, PORT as DISCOVERY_PORT
 
 LOG=logging.getLogger('pi-kvm')
 
@@ -122,7 +123,7 @@ class Bridge:
                 return
             if self.client is not None:return
             self.client=writer;self.last_seen=time.monotonic();owned=True
-            LOG.info('Windows client connected: %s',writer.get_extra_info('peername'))
+            LOG.info('Local client connected: %s',writer.get_extra_info('peername'))
             sender=asyncio.ensure_future(self.status_sender(writer))
             while True:
                 raw=await asyncio.wait_for(reader.readline(),.8)
@@ -162,12 +163,23 @@ class Bridge:
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(self.config['cert'],self.config['key'])
         server=await asyncio.start_server(self.session,self.config.get('bind','0.0.0.0'),self.config.get('port',24850),ssl=ctx,limit=4096)
+        discovery = None
+        if self.config.get('discovery', True) and self.config.get('bind', '0.0.0.0') == '0.0.0.0':
+            try:
+                discovery, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+                    lambda: Discovery(self.config.get('port',24850)),
+                    local_addr=('0.0.0.0', DISCOVERY_PORT),
+                )
+            except OSError as exc:
+                LOG.warning('LAN discovery unavailable: %s', exc)
         LOG.info('Listening with TLS on port %s',self.config.get('port',24850))
         periodic=asyncio.ensure_future(self.periodic())
         stop=asyncio.Event()
         for sig in (signal.SIGINT,signal.SIGTERM):asyncio.get_running_loop().add_signal_handler(sig,stop.set)
         try:await stop.wait()
         finally:
+            if discovery is not None:
+                discovery.close()
             self.target='windows';await self.hid.release();self.hid.close()
             server.close();await server.wait_closed();periodic.cancel()
             if self.client:self.client.close()
