@@ -1,24 +1,31 @@
+<img src="docs/logo.png" width="112" height="112" alt="Pi Keyboard Bridge logo">
+
 # Pi Keyboard Bridge
 
-Share a keyboard and mouse from Windows, Linux, or macOS with a second computer through a Raspberry Pi Zero W.
+Share a keyboard and mouse from Windows, Linux, or macOS with a second computer through a Raspberry Pi Zero W. A project from [lobo.ar](https://lobo.ar/).
+
+## Quick start
+
+1. Connect the keyboard and mouse to the **local computer**, where the bridge app runs.
+2. [Install the receiver](#install-the-pi-receiver) on the Pi and join the same network as the local computer.
+3. Connect the Pi's **USB** data port to the **target computer**. The target sees a standard USB keyboard and mouse and needs no bridge app. Unlock the Mac and approve the accessory if prompted.
+4. Download the desktop app for the local computer and [pair it](#pair-a-desktop-client) with the one-time code from the Pi.
+5. [Switch control](#switch-between-computers) to test the connection.
+
+| Local computer | File in the [latest release](https://github.com/luislobo/pi-keyboard-bridge/releases/latest) |
+| --- | --- |
+| Windows x64 | `PiKeyboardBridge-win-x64.exe` |
+| Linux x64 | `PiKeyboardBridge-linux-x64.tar.gz` |
+| Mac with Apple silicon | `PiKeyboardBridge-macos-arm64.tar.gz` |
+| Mac with Intel | `PiKeyboardBridge-macos-x64.tar.gz` |
+
+## About the project
+
+The desktop app sends input over an authenticated TLS connection. The Pi turns those events into USB keyboard and mouse reports. **Local** is the default and the fallback if the connection drops.
 
 ![Architecture showing the local client, Raspberry Pi, and USB target](docs/architecture.svg)
 
-The Mac sees a standard USB keyboard and mouse. No Mac software is required; macOS may ask to approve the accessory.
-
-This is a personal prototype tested with a Pi Zero W Rev 1.1, Raspbian 10, and Windows with .NET 10. USB enumeration is verified. Check actual input behavior on your hardware before relying on it.
-
-## Features
-
-- Windows tray controls for selecting Windows or Mac.
-- Automatic Pi discovery on the local network, with manual host and port available.
-- Portable Windows x64, Linux x64, and macOS Apple silicon and Intel builds.
-- **Settings → Test connection** verifies pairing and USB readiness.
-- **Save and connect** applies changes without rebuilding or restarting the app.
-- Emergency return to Windows: **Ctrl+Alt+F12**.
-- Optional Waveshare LCD HAT, joystick, and buttons.
-- TLS with certificate pinning and a random authentication token.
-- Local is the startup default. Connection loss returns input locally and releases held USB keys/buttons.
+The Pi Zero W Rev 1.1 and Windows setup have been tested on hardware through USB enumeration. CI builds and smoke-checks the Linux and macOS clients. Test input switching on your own hardware, especially with a different USB host.
 
 ## Hardware and wiring
 
@@ -28,8 +35,8 @@ For a bare Pi powered by the Mac:
 
 1. Connect the Mac to the Pi's **USB** socket using a USB data cable.
 2. Leave **PWR IN** empty.
-3. Keep the keyboard and mouse connected to Windows.
-4. Connect Windows and the Pi to the same network.
+3. Keep the keyboard and mouse connected to the local computer.
+4. Connect the local computer and the Pi to the same network.
 
 A USB-C-to-Micro-USB **2.0 Micro-B** cable works with a USB-C Mac. A USB-A data cable plus a USB-C adapter also works.
 
@@ -39,7 +46,7 @@ If a UPS or external supply powers the Pi, isolate USB 5V/VBUS between Pi and Ma
 
 References: [PiKVM power wiring](https://docs.pikvm.org/faq/), [Linux USB HID gadget](https://docs.kernel.org/usb/gadget_hid.html).
 
-## Install on the Pi
+## Install the Pi receiver
 
 Start with Raspberry Pi OS, working Wi-Fi, and SSH access. The receiver uses Python 3.7+ and its standard library. OpenSSL and Linux USB gadget/configfs support are required.
 
@@ -63,6 +70,17 @@ cat /sys/class/udc/*/state
 
 `configured` means a USB host has enumerated the gadget; `not attached` means no USB host is connected.
 
+### Update an existing receiver
+
+From the Pi's existing checkout of this repository, run:
+
+```sh
+git pull --ff-only
+sudo bash pi/install.sh --headless
+```
+
+Omit `--headless` if you use the optional LCD. The installer restarts the services and keeps your pairing credentials and boot configuration. If you installed from a source archive, extract the new release and run the installer from that directory. Run the USB setup script only when setting up gadget mode for the first time.
+
 ### Pair a desktop client
 
 On the Pi, generate a one-time setup code from an administrator session:
@@ -71,7 +89,7 @@ On the Pi, generate a one-time setup code from an administrator session:
 sudo python3 /opt/pi-kvm/pi/pair.py
 ```
 
-On Windows, open **Settings → Pair with Pi** and paste the code. On Linux or macOS, paste it into the app's first-run pairing window. To pair again on Linux or macOS, launch `./pi-keyboard-bridge --pair`. The code expires in five minutes and can be used once. The app verifies the Pi's certificate and saves its credentials. Keep setup codes private.
+On Windows, open **Settings → Pair with Pi** and paste the code. On Linux or macOS, paste it into the app's first-run pairing window. To pair again on Linux or macOS, launch `./pi-keyboard-bridge --pair`. The Pi receiver must be v0.3.0 or later to issue setup codes. The code expires in five minutes and can be used once. The app verifies the Pi's certificate and saves its credentials.
 
 If the network blocks broadcasts, enter the Pi's address in Windows Settings or pass `--pair --host PI_ADDRESS` on Linux or macOS.
 
@@ -82,8 +100,6 @@ Existing pairings continue to work. For manual provisioning, `sudo python3 /opt/
 | Windows | `%LOCALAPPDATA%\PiKeyboardBridge` |
 | Linux | `$XDG_CONFIG_HOME/PiKeyboardBridge` or `~/.config/PiKeyboardBridge` |
 | macOS | `~/Library/Application Support/PiKeyboardBridge` |
-
-The manual export contains a private pairing token. Keep it out of Git.
 
 ![Discovery sequence showing UDP candidates and certificate verification](docs/discovery.svg)
 
@@ -116,12 +132,14 @@ The bridge window must be focused for these clients to capture input. Press **Re
 
 Use `--config PATH` to load a different pairing file or `--host auto` to try discovery without editing the file. To build locally, install the dependencies in `desktop/requirements.txt` using Python 3.12 and run `python -m PyInstaller --onefile --name pi-keyboard-bridge desktop/client.py`.
 
-## Operation
+## Switch between computers
 
-1. Open a blank text editor on the Mac for the first test.
-2. Select **Use Mac** in the Windows app or tray menu.
-3. Release all keys and mouse buttons, then type or move the mouse.
-4. Press **Ctrl+Alt+F12** to return to Windows.
+Open a blank text editor on the USB target for your first test. Select the target, release all keys and mouse buttons, then type or move the mouse.
+
+| Local client | Switch to the USB target | Return to Local |
+| --- | --- | --- |
+| Windows | **Use Mac** in the app or tray menu | **Ctrl+Alt+F12** |
+| Linux or macOS | Focus the bridge window and press **Return** | **Escape**, **F12**, or switch away from the window |
 
 Windows keys map to Mac Command; Alt maps to Option. The Mac's input layout determines typed characters. The initial HID keyboard supports six simultaneous non-modifier keys. Media/consumer keys are not mapped. Windows secure desktops/UAC retain system restrictions.
 
@@ -144,7 +162,7 @@ sudo bash pi/install.sh
 | Joystick down / right | USB target |
 | Joystick press | Toggle |
 
-Mac selection requires both the Windows client and USB host to be ready.
+USB target selection requires both the desktop client and USB host to be ready.
 
 `pi/fix_backlight.sh` is a maintenance helper for an existing Waveshare fbcp source tree at `/home/pi/waveshare_fbcp`. It backs up that specific setup, rebuilds without the one-minute idle timeout, and creates `pi-kvm-display.service`. Review its paths before using it elsewhere.
 
@@ -155,13 +173,17 @@ sudo journalctl -u pi-kvm -n 40 --no-pager
 sudo journalctl -u pi-kvm-gadget -n 40 --no-pager
 ```
 
-Check the address, Wi-Fi reachability, and TCP port 24850 if Windows cannot connect. For pairing failures, compare the token and certificate fingerprint with the Pi export. For USB failures, check the cable and use the socket labeled USB.
+If the app cannot connect, check Wi-Fi reachability and TCP port 24850. If discovery fails, try the Pi's address directly. For an expired or used setup code, generate a fresh one. If the app reports that the Pi's certificate changed, verify the Pi's identity through your administrator session before pairing again. If USB is unavailable, check that the cable supports data and is connected to the socket labeled **USB**.
 
 To restore host mode, stop/disable `pi-kvm` and `pi-kvm-gadget`, restore `/var/backups/pi-kvm/config.before-usb-device.txt` to the boot configuration location used by your OS (`/boot/config.txt` or `/boot/firmware/config.txt`), reboot, then reconnect the hub. Existing OS files and user accounts are retained by the installer.
 
-## Checks
+## Credential handling
 
-[GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) runs the Pi tests and builds and checks the portable desktop executables on pushes to `main`, pull requests to `main`, and manual runs. Each successful build uploads its executable or archive and SHA-256 checksum.
+Setup codes, exported `config.json` files, pairing tokens, and the Pi's TLS private key are private. Keep them out of Git, screenshots, and issue reports. If a credential is exposed, rotate it on the Pi and pair the affected clients again. Removing a value from the latest commit leaves it in any earlier commits.
+
+## Checks and releases
+
+[GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) scans Git history for credentials, runs the Pi tests, and builds and checks the portable desktop executables on pushes to `main`, pull requests to `main`, and manual runs. Each successful build uploads its executable or archive and SHA-256 checksum.
 
 Push a version tag in the form `v1.2.3` to create a GitHub Release after all jobs pass. Install the Pi component separately using the release's source archive or a checkout of its tag.
 

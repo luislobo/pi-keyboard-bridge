@@ -12,6 +12,25 @@ permissions:
   contents: read
 
 jobs:
+  credentials:
+    name: Scan Git history for credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run pinned Gitleaks scan
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/gitleaks_8.30.1_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" --output "$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --log-opts="--all --full-history HEAD" --redact=100 --no-banner .
+
   pi:
     name: Raspberry Pi checks
     runs-on: ubuntu-24.04
@@ -119,7 +138,7 @@ jobs:
   release:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [pi, windows, desktop]
+    needs: [credentials, pi, windows, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
