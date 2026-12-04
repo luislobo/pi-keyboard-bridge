@@ -124,8 +124,12 @@ class Link:
             await asyncio.sleep(1)
 
 
-def keyboard_report(keys):
+def keyboard_report(keys, macbook_placement=False):
     modifiers = sum(1 << (key - 224) for key in keys if 224 <= key <= 231)
+    if macbook_placement:
+        # Swap the Alt and GUI bits on each side of the HID report.
+        alt, gui = 0b01000100, 0b10001000
+        modifiers = (modifiers & ~(alt | gui)) | ((modifiers & alt) << 1) | ((modifiers & gui) >> 1)
     ordinary = sorted(key for key in keys if 4 <= key <= 101)
     codes = [1] * 6 if len(ordinary) > 6 else ordinary + [0] * (6 - len(ordinary))
     return [modifiers, 0, *codes]
@@ -183,6 +187,11 @@ async def pairing_window(path, host):
     message = "Copy the code, then paste it here."
     pending = None
     try:
+        previous_config = json.loads(path.read_text())
+        macbook_placement = previous_config.get("MacBookModifierPlacement") is True
+    except (OSError, ValueError, AttributeError):
+        macbook_placement = False
+    try:
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
@@ -200,6 +209,7 @@ async def pairing_window(path, host):
             if pending is not None and pending.done():
                 try:
                     config = pending.result()
+                    config["MacBookModifierPlacement"] = macbook_placement
                     save_config(path, config)
                     return config
                 except (OSError, ValueError, asyncio.TimeoutError) as exc:
@@ -221,13 +231,13 @@ async def pairing_window(path, host):
         pygame.quit()
 
 
-async def run_window(config, smoke=False):
+async def run_window(config, config_path, smoke=False):
     os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
     import pygame
 
     pygame.display.init()
     pygame.font.init()
-    window = pygame.display.set_mode((600, 285))
+    window = pygame.display.set_mode((600, 360))
     pygame.display.set_caption("Pi Keyboard Bridge")
     title = pygame.font.Font(None, 36)
     body = pygame.font.Font(None, 24)
@@ -240,6 +250,9 @@ async def run_window(config, smoke=False):
     shown = None
     previous_target = LOCAL
     button_bits = {1: 1, 2: 4, 3: 2, 6: 8, 7: 16}
+    macbook_placement = config.get("MacBookModifierPlacement") is True
+    layout_control = pygame.Rect(28, 279, 440, 27)
+    layout_message = ""
 
     def local():
         nonlocal active, permit_remote, buttons
@@ -254,6 +267,8 @@ async def run_window(config, smoke=False):
         link.send("select", target=LOCAL)
 
     try:
+        if smoke:
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=layout_control.center))
         while True:
             target = link.status.get("target", LOCAL)
             if target == LOCAL and previous_target != LOCAL:
@@ -283,7 +298,18 @@ async def run_window(config, smoke=False):
                             keys.add(event.scancode)
                         else:
                             keys.discard(event.scancode)
-                        link.send("key", report=keyboard_report(keys))
+                        link.send("key", report=keyboard_report(keys, macbook_placement))
+                elif (not active and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                      and layout_control.collidepoint(event.pos)):
+                    try:
+                        saved = json.loads(config_path.read_text())
+                        saved["MacBookModifierPlacement"] = not macbook_placement
+                        save_config(config_path, saved)
+                    except (OSError, ValueError, TypeError):
+                        layout_message = "Could not save the keyboard layout."
+                    else:
+                        macbook_placement = not macbook_placement
+                        layout_message = ""
                 elif active and event.type == pygame.MOUSEMOTION:
                     dx += event.rel[0]
                     dy += event.rel[1]
@@ -306,7 +332,8 @@ async def run_window(config, smoke=False):
                     pygame.mouse.get_rel()
                     active = True
             status = ("USB TARGET" if active else "LOCAL", link.error,
-                      "USB ready" if link.ready else "Waiting for the Pi and USB host")
+                      "USB ready" if link.ready else "Waiting for the Pi and USB host",
+                      macbook_placement, layout_message)
             if shown != status:
                 shown = status
                 window.fill("#101827")
@@ -317,6 +344,15 @@ async def run_window(config, smoke=False):
                 for y, line in [(174, status[1]), (215, "Return: use USB target  |  Escape or F12: use Local"),
                                 (244, "Switching away from this window releases control.")]:
                     window.blit(body.render(line[:75], True, "#c6d4e7"), (28, y))
+                color = "#8092a8" if active else "#c6d4e7"
+                box = pygame.Rect(28, 281, 20, 20)
+                pygame.draw.rect(window, color, box, width=2, border_radius=3)
+                if macbook_placement:
+                    pygame.draw.lines(window, color, False, [(32, 291), (37, 296), (44, 286)], width=2)
+                window.blit(body.render("Use MacBook Option and Command placement", True, color), (58, 283))
+                hint = layout_message or ("Switch to Local to change the layout." if active else
+                                          "For PC keyboards, Alt sends Command and Super sends Option.")
+                window.blit(body.render(hint, True, color), (28, 319))
                 pygame.display.flip()
             if smoke:
                 return
@@ -343,12 +379,23 @@ def main():
     if args.smoke_test:
         assert keyboard_report({4, 225}) == [2, 0, 4, 0, 0, 0, 0, 0]
         assert keyboard_report(set(range(4, 11)))[2:] == [1] * 6
-        asyncio.run(run_window({}, smoke=True))
+        keys = {4, 224, 225, 226, 231}
+        assert keyboard_report(keys, True) == [75, 0, 4, 0, 0, 0, 0, 0]
+        assert keyboard_report({227, 230}, True)[0] == 132
+        assert keyboard_report(set(), True) == [0] * 8
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            saved = {"Host": "auto"}
+            save_config(path, saved)
+            asyncio.run(run_window({"Host": "192.0.2.10"}, path, smoke=True))
+            assert json.loads(path.read_text()) == dict(saved, MacBookModifierPlacement=True)
+            asyncio.run(run_window(json.loads(path.read_text()), path, smoke=True))
+            assert json.loads(path.read_text()) == dict(saved, MacBookModifierPlacement=False)
         return
     if args.pair or not args.config.exists():
         config = asyncio.run(pairing_window(args.config, args.host or "auto"))
         if config is not None:
-            asyncio.run(run_window(config))
+            asyncio.run(run_window(config, args.config))
         return
     try:
         config = json.loads(args.config.read_text())
@@ -359,7 +406,7 @@ def main():
         config["CertificateSha256"] = fingerprint
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         parser.error(f"Cannot use {args.config}: {exc}")
-    asyncio.run(run_window(config))
+    asyncio.run(run_window(config, args.config))
 
 
 if __name__ == "__main__":

@@ -24,14 +24,20 @@ static class SettingsChecks
             }
             results.Add("Invalid address, port, token and fingerprint rejected");
             string file = Path.Combine(dir, "settings.json");
-            ConfigStore.Save(file, sample);
-            var changed = normalized with { Host = "raspberrypi.local", Port = 24851 };
+            File.WriteAllText(file, JsonSerializer.Serialize(new { sample.Host, sample.Port, sample.Token, sample.CertificateSha256 }));
+            if (ConfigStore.Load(file).MacBookModifierPlacement) throw new Exception("Legacy settings must leave MacBook placement off");
+            var changed = normalized with { Host = "raspberrypi.local", Port = 24851, MacBookModifierPlacement = true };
             ConfigStore.Save(file, changed);
             if (ConfigStore.Load(file) != changed) throw new Exception("Saved settings did not round-trip");
             try { ConfigStore.Save(file, changed with { Port = 0 }); } catch (ArgumentException) { }
             if (ConfigStore.Load(file) != changed) throw new Exception("Failed validation overwrote saved settings");
             results.Add("Save/reload preserves pairing and rejected saves preserve the existing file");
-            using var dialog = new SettingsDialog(normalized, file);
+            if (KeyMap.MapModifiers(0x27, true) != 0x2B || KeyMap.MapModifiers(0x48, true) != 0x84 ||
+                KeyMap.MapModifiers(0xFF, true) != 0xFF || KeyMap.MapModifiers(0, true) != 0 ||
+                KeyMap.MapModifiers(0x48, false) != 0x48)
+                throw new Exception("Modifier report mapping failed");
+            results.Add("Optional modifier mapping handles both sides, chords, and release");
+            using var dialog = new SettingsDialog(changed, file);
             void CreateHandles(Control control)
             {
                 _ = control.Handle;

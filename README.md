@@ -141,7 +141,14 @@ Open a blank text editor on the USB target for your first test. Select the targe
 | Windows | **Use Mac** in the app or tray menu | **Ctrl+Alt+F12** |
 | Linux or macOS | Focus the bridge window and press **Return** | **Escape**, **F12**, or switch away from the window |
 
-Windows keys map to Mac Command; Alt maps to Option. The Mac's input layout determines typed characters. The initial HID keyboard supports six simultaneous non-modifier keys. Media/consumer keys are not mapped. Windows secure desktops/UAC retain system restrictions.
+**Use MacBook Option and Command placement** is an optional setting on every sender. Choose it based on your physical keyboard. It defaults to off, which preserves the usual mapping of Alt/Option to Option and Windows/Super/Command to Command. Leave it off for a keyboard that already has Command next to Space.
+
+- **Windows** — Open **Settings**, enable the checkbox under **Keyboard layout**, then select **Save and connect**.
+- **Linux and macOS** — Switch to **Local** and enable the checkbox in the bridge window. The app saves it automatically.
+
+With the option on, the two modifiers swap on both sides of the keyboard. On a standard PC keyboard, Alt sends Command and Windows/Super sends Option, putting Command next to Space. The setting is saved on the sender and applies only during forwarding. Ctrl, Shift, and the local return shortcuts keep their usual behavior.
+
+The Mac's input layout determines typed characters. The HID keyboard supports six simultaneous non-modifier keys. Media and consumer keys are outside this mapping. Windows secure desktops and UAC retain system restrictions.
 
 ## Optional LCD and physical controls
 

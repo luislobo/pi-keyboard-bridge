@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace PiKeyboardBridge;
 
-record Config(string Host, int Port, string Token, string CertificateSha256);
+record Config(string Host, int Port, string Token, string CertificateSha256, bool MacBookModifierPlacement = false);
 record Status(string Target, bool Ready, bool Connected, string Fault);
 
 static class Program
@@ -281,7 +281,8 @@ sealed class BridgeForm : Form
     }
     void SendKeys()
     {
-        byte[] report = new byte[8]; report[0] = modifiers;
+        byte[] report = new byte[8];
+        report[0] = KeyMap.MapModifiers(modifiers, config.MacBookModifierPlacement);
         if (keys.Count > 6) Array.Fill(report, (byte)1, 2, 6); // HID ErrorRollOver
         else { int i = 2; foreach (byte k in keys.Order()) report[i++] = k; }
         link.Send(new { type = "key", report = report.Select(x => (int)x).ToArray() });
@@ -347,6 +348,17 @@ sealed class BridgeForm : Form
 
 static class KeyMap
 {
+    public static byte MapModifiers(byte modifiers, bool macBookPlacement)
+    {
+        if (!macBookPlacement) return modifiers;
+
+        // USB HID places Alt and GUI in bits 2/3 on the left and 6/7 on the right.
+        // On a PC, Alt is closest to Space. On a MacBook, Command is closest.
+        const int alt = 0b0100_0100;
+        const int gui = 0b1000_1000;
+        return (byte)((modifiers & ~(alt | gui)) | ((modifiers & alt) << 1) | ((modifiers & gui) >> 1));
+    }
+
     // Set-1 PC scan codes -> USB HID keyboard usages; independent of typing language.
     static readonly Dictionary<int, byte> Normal = new()
     {

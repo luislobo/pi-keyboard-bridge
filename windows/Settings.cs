@@ -41,6 +41,7 @@ sealed class SettingsDialog : Form
     readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535, Dock = DockStyle.Fill };
     readonly TextBox token = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
     readonly TextBox fingerprint = new() { Dock = DockStyle.Fill };
+    readonly CheckBox macBookPlacement = new() { Text = "Use MacBook Option and Command placement", AutoSize = true };
     readonly Label feedback = new() { Dock = DockStyle.Fill, AutoSize = true, ForeColor = Color.DarkRed };
     readonly Button test = new() { Text = "Test connection", AutoSize = true };
     readonly Button save = new() { Text = "Save and connect", AutoSize = true };
@@ -51,19 +52,20 @@ sealed class SettingsDialog : Form
     {
         configPath = path;
         Text = "Pi Keyboard Bridge — Settings";
-        ClientSize = new Size(600, 370); MinimumSize = Size;
+        ClientSize = new Size(600, 405); MinimumSize = Size;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
         host.Text = config.Host; port.Value = Math.Clamp(config.Port, 1, 65535);
         token.Text = config.Token; fingerprint.Text = config.CertificateSha256;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 9 };
+        macBookPlacement.Checked = config.MacBookModifierPlacement;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 11 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 9; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < layout.RowCount; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         void Add(string label, Control control, int row)
         {
             layout.Controls.Add(new Label { Text = label, AutoSize = true, Padding = new Padding(0, 5, 0, 0) }, 0, row);
             layout.Controls.Add(control, 1, row);
         }
-        var intro = new Label { Text = "Change the Pi connection here. Input stays local while settings are open.", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 12) };
+        var intro = new Label { Text = "Set up your Pi connection and forwarded keyboard. Input stays local here.", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 12) };
         layout.Controls.Add(intro, 0, 0); layout.SetColumnSpan(intro, 2);
         Add("Pi address", host, 1); Add("Port", port, 2);
         Add("Pairing token", token, 3); Add("Certificate SHA-256", fingerprint, 5);
@@ -72,12 +74,14 @@ sealed class SettingsDialog : Form
         layout.Controls.Add(showToken, 1, 4);
         var help = new Label { Text = "Enter auto to discover the paired Pi. Manual addresses also work.\nThe port field applies to manual addresses.", AutoSize = true, Padding = new Padding(0, 6, 0, 10) };
         layout.Controls.Add(help, 0, 6); layout.SetColumnSpan(help, 2);
-        layout.Controls.Add(feedback, 0, 7); layout.SetColumnSpan(feedback, 2);
+        Add("Keyboard layout", macBookPlacement, 7);
+        layout.Controls.Add(new Label { Text = "Alt → Command · Windows → Option. Applies only to forwarded input.", AutoSize = true, Padding = new Padding(0, 0, 0, 8) }, 1, 8);
+        layout.Controls.Add(feedback, 0, 9); layout.SetColumnSpan(feedback, 2);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 10, 0, 0) };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
         var pair = new Button { Text = "Pair with Pi…", AutoSize = true };
         buttons.Controls.AddRange([cancel, save, test, pair]);
-        layout.Controls.Add(buttons, 0, 8); layout.SetColumnSpan(buttons, 2); Controls.Add(layout);
+        layout.Controls.Add(buttons, 0, 10); layout.SetColumnSpan(buttons, 2); Controls.Add(layout);
         AcceptButton = save; CancelButton = cancel;
         save.Click += (_, _) =>
         {
@@ -116,6 +120,7 @@ sealed class SettingsDialog : Form
                 port.Value = paired.Port;
                 token.Text = paired.Token;
                 fingerprint.Text = paired.CertificateSha256;
+                paired = paired with { MacBookModifierPlacement = macBookPlacement.Checked };
                 ConfigStore.Save(configPath, paired);
                 Result = paired;
                 DialogResult = DialogResult.OK;
@@ -132,5 +137,5 @@ sealed class SettingsDialog : Form
         };
         FormClosed += (_, _) => lifetime.Cancel();
     }
-    Config Read() => ConfigStore.Validate(new(host.Text, (int)port.Value, token.Text, fingerprint.Text));
+    Config Read() => ConfigStore.Validate(new(host.Text, (int)port.Value, token.Text, fingerprint.Text, macBookPlacement.Checked));
 }
