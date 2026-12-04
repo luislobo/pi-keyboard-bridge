@@ -7,11 +7,13 @@ DEST=/opt/pi-kvm
 BACKUP=/var/backups/pi-kvm/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$BACKUP" "$DEST" /etc/pi-kvm
 chmod 700 /etc/pi-kvm
+install -d -m 700 /etc/pi-kvm/pairing
 for original in /boot/config.txt /boot/cmdline.txt /boot/firmware/config.txt /boot/firmware/cmdline.txt /etc/rc.local; do
   if [ -f "$original" ]; then cp -a "$original" "$BACKUP/"; fi
 done
 if [ -d "$DEST/pi" ]; then cp -a "$DEST/pi" "$BACKUP/app"; fi
 cp -a "$SOURCE/pi" "$DEST/"
+chown -R root:root "$DEST"
 chmod -R go-w "$DEST"
 if [ ! -f /etc/pi-kvm/server.key ]; then
   openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
@@ -55,6 +57,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=full
+ReadWritePaths=/etc/pi-kvm/pairing
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -63,3 +66,4 @@ systemctl enable pi-kvm-gadget.service pi-kvm.service
 systemctl restart pi-kvm-gadget.service
 systemctl restart pi-kvm.service
 printf 'Installed; USB controller mode has NOT been changed. Backups: %s\n' "$BACKUP"
+printf 'To pair a desktop, run sudo python3 /opt/pi-kvm/pi/pair.py\n'

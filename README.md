@@ -65,13 +65,17 @@ cat /sys/class/udc/*/state
 
 ### Pair a desktop client
 
-On the Pi, export the pairing settings. Use its IP address or hostname instead of `auto` if the network blocks broadcasts:
+On the Pi, generate a one-time setup code from an administrator session:
 
 ```sh
-sudo python3 /opt/pi-kvm/pi/export_pairing.py --host auto
+sudo python3 /opt/pi-kvm/pi/pair.py
 ```
 
-Transfer the output securely and save it as `config.json` in the platform’s configuration directory:
+On Windows, open **Settings → Pair with Pi** and paste the code. On Linux or macOS, paste it into the app's first-run pairing window. To pair again on Linux or macOS, launch `./pi-keyboard-bridge --pair`. The code expires in five minutes and can be used once. The app verifies the Pi's certificate and saves its credentials. Keep setup codes private.
+
+If the network blocks broadcasts, enter the Pi's address in Windows Settings or pass `--pair --host PI_ADDRESS` on Linux or macOS.
+
+Existing pairings continue to work. For manual provisioning, `sudo python3 /opt/pi-kvm/pi/export_pairing.py --host auto` exports the settings. Transfer them securely and save as `config.json` in the platform’s configuration directory:
 
 | Client | Configuration directory |
 | --- | --- |
@@ -79,7 +83,7 @@ Transfer the output securely and save it as `config.json` in the platform’s co
 | Linux | `$XDG_CONFIG_HOME/PiKeyboardBridge` or `~/.config/PiKeyboardBridge` |
 | macOS | `~/Library/Application Support/PiKeyboardBridge` |
 
-Alternatively, enter those fields in the Windows app's first-run Settings dialog. The export contains a private pairing token: do not commit it or TLS private keys to Git.
+The manual export contains a private pairing token. Keep it out of Git.
 
 ![Discovery sequence showing UDP candidates and certificate verification](docs/discovery.svg)
 

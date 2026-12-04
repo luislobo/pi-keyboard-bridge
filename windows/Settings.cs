@@ -75,7 +75,8 @@ sealed class SettingsDialog : Form
         layout.Controls.Add(feedback, 0, 7); layout.SetColumnSpan(feedback, 2);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 10, 0, 0) };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-        buttons.Controls.AddRange([cancel, save, test]);
+        var pair = new Button { Text = "Pair with Pi…", AutoSize = true };
+        buttons.Controls.AddRange([cancel, save, test, pair]);
         layout.Controls.Add(buttons, 0, 8); layout.SetColumnSpan(buttons, 2); Controls.Add(layout);
         AcceptButton = save; CancelButton = cancel;
         save.Click += (_, _) =>
@@ -88,7 +89,7 @@ sealed class SettingsDialog : Form
             Config candidate;
             try { candidate = Read(); }
             catch (ArgumentException ex) { feedback.ForeColor = Color.DarkRed; feedback.Text = ex.Message; return; }
-            test.Enabled = save.Enabled = false; feedback.ForeColor = SystemColors.ControlText; feedback.Text = "Connecting securely to the Pi…";
+            test.Enabled = save.Enabled = pair.Enabled = false; feedback.ForeColor = SystemColors.ControlText; feedback.Text = "Connecting securely to the Pi…";
             try
             {
                 string response = await Program.Probe(candidate, lifetime.Token);
@@ -98,7 +99,36 @@ sealed class SettingsDialog : Form
             }
             catch (OperationCanceledException) { if (!IsDisposed) feedback.Text = "Connection test canceled or timed out."; }
             catch (Exception ex) { if (!IsDisposed) { feedback.ForeColor = Color.DarkRed; feedback.Text = "Connection failed: " + ex.Message; } }
-            finally { if (!IsDisposed) test.Enabled = save.Enabled = true; }
+            finally { if (!IsDisposed) test.Enabled = save.Enabled = pair.Enabled = true; }
+        };
+        pair.Click += async (_, _) =>
+        {
+            string? code = Pairing.Prompt(this);
+            if (code is null) return;
+            pair.Enabled = test.Enabled = save.Enabled = false;
+            feedback.ForeColor = SystemColors.ControlText;
+            feedback.Text = "Pairing securely with the Pi…";
+            try
+            {
+                var paired = await Pairing.Redeem(host.Text.Trim(), code, lifetime.Token);
+                if (IsDisposed || lifetime.IsCancellationRequested) return;
+                host.Text = paired.Host;
+                port.Value = paired.Port;
+                token.Text = paired.Token;
+                fingerprint.Text = paired.CertificateSha256;
+                ConfigStore.Save(configPath, paired);
+                Result = paired;
+                DialogResult = DialogResult.OK;
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !lifetime.IsCancellationRequested)
+                {
+                    feedback.ForeColor = Color.DarkRed;
+                    feedback.Text = ex is OperationCanceledException ? "Pairing timed out." : ex.Message;
+                }
+            }
+            finally { if (!IsDisposed) pair.Enabled = test.Enabled = save.Enabled = true; }
         };
         FormClosed += (_, _) => lifetime.Cancel();
     }

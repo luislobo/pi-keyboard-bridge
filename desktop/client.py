@@ -1,6 +1,8 @@
 """Focused-window sender for Linux and macOS."""
 import argparse
 import asyncio
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -10,6 +12,7 @@ import socket
 import ssl
 import sys
 import time
+import tempfile
 
 LOCAL = "windows"  # Compatibility with Pi receivers from v0.1.0.
 REMOTE = "mac"
@@ -128,6 +131,96 @@ def keyboard_report(keys):
     return [modifiers, 0, *codes]
 
 
+async def redeem(host, code):
+    code = code.strip()
+    if not code.startswith("PIKB1.") or len(code) != 84:
+        raise ValueError("Paste the complete Pi setup code.")
+    try:
+        data = base64.b64decode(code[6:] + "==", altchars=b"-_", validate=True)
+    except binascii.Error as exc:
+        raise ValueError("The setup code is malformed.") from exc
+    port = int.from_bytes(data[56:], "big")
+    if len(data) != 58 or not port:
+        raise ValueError("The setup code is malformed.")
+    config = dict(Host=host, Port=port, CertificateSha256=data[:32].hex())
+    reader, writer = await Link(config).connect()
+    try:
+        request = {"type": "pair", "secret": data[32:56].hex()}
+        writer.write(json.dumps(request).encode() + b"\n")
+        await writer.drain()
+        reply = await reader.readline()
+        if not reply:
+            raise ConnectionError("Pairing unavailable. Check the Pi receiver version.")
+        response = json.loads(reply)
+        if response.get("type") != "paired" or not response.get("token"):
+            raise ConnectionError("Setup code rejected. Generate a new code.")
+        return dict(config, Token=response["token"])
+    finally:
+        writer.close()
+
+
+def save_config(path, config):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+        try:
+            json.dump(config, output, indent=2)
+            output.close()
+            os.replace(output.name, path)
+        finally:
+            Path(output.name).unlink(missing_ok=True)
+
+
+async def pairing_window(path, host):
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import pygame
+
+    pygame.display.init()
+    pygame.font.init()
+    screen = pygame.display.set_mode((620, 285))
+    pygame.display.set_caption("Pi Keyboard Bridge — Pair with Pi")
+    title = pygame.font.Font(None, 36)
+    body = pygame.font.Font(None, 23)
+    message = "Copy the code, then paste it here."
+    pending = None
+    try:
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
+                    return None
+                if pending is None and event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_RETURN or (
+                        event.key == pygame.K_v and event.mod & (pygame.KMOD_CTRL | pygame.KMOD_GUI)
+                    ):
+                        try:
+                            code = pygame.scrap.get_text()
+                            pending = asyncio.ensure_future(asyncio.wait_for(redeem(host, code), 12))
+                            message = "Pairing securely with the Pi…"
+                        except pygame.error:
+                            message = "Clipboard unavailable. Copy the code and try again."
+            if pending is not None and pending.done():
+                try:
+                    config = pending.result()
+                    save_config(path, config)
+                    return config
+                except (OSError, ValueError, asyncio.TimeoutError) as exc:
+                    message = str(exc) or "Pairing timed out."
+                    pending = None
+            screen.fill("#101827")
+            screen.blit(title.render("Pair with Pi", True, "#edf3fa"), (28, 25))
+            for y, line in [(81, "Run this command on the Pi to generate a setup code:"),
+                            (113, "sudo python3 /opt/pi-kvm/pi/pair.py"),
+                            (171, "Paste with Ctrl+V or Command+V, or press Return."),
+                            (215, message[:76])]:
+                screen.blit(body.render(line, True, "#c6d4e7"), (28, y))
+            pygame.display.flip()
+            await asyncio.sleep(0.03)
+    finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        pygame.quit()
+
+
 async def run_window(config, smoke=False):
     os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
     import pygame
@@ -244,12 +337,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=default)
     parser.add_argument("--host", help="Override the saved address, or use auto for LAN discovery")
+    parser.add_argument("--pair", action="store_true", help="Pair again using a one-time setup code")
     parser.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.smoke_test:
         assert keyboard_report({4, 225}) == [2, 0, 4, 0, 0, 0, 0, 0]
         assert keyboard_report(set(range(4, 11)))[2:] == [1] * 6
         asyncio.run(run_window({}, smoke=True))
+        return
+    if args.pair or not args.config.exists():
+        config = asyncio.run(pairing_window(args.config, args.host or "auto"))
+        if config is not None:
+            asyncio.run(run_window(config))
         return
     try:
         config = json.loads(args.config.read_text())

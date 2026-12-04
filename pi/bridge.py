@@ -14,6 +14,7 @@ import ssl
 import struct
 import time
 from discovery import Discovery, PORT as DISCOVERY_PORT
+from pair import consume
 
 LOG=logging.getLogger('pi-kvm')
 
@@ -61,8 +62,9 @@ class HID:
         self.fds.clear()
 
 class Bridge:
-    def __init__(self,config,ui=True):
+    def __init__(self,config,ui=True,config_path=None):
         self.config=config;self.hid=HID();self.target='windows'
+        self.config_path = config_path
         self.client=None;self.last_seen=0;self.lock=asyncio.Lock();self.ui=None;self.buttons=None
         self.address='NO NETWORK';self.last_ip=0;self.last_render=None
         if ui:
@@ -119,7 +121,18 @@ class Bridge:
         try:
             raw=await asyncio.wait_for(reader.readline(),5)
             hello=json.loads(raw)
-            if not isinstance(hello,dict) or hello.get('type')!='auth' or not hmac.compare_digest(str(hello.get('token','')),self.config['token']):
+            if not isinstance(hello, dict):
+                return
+            if hello.get("type") == "pair":
+                if self.config_path is not None and consume(self.config_path, hello.get("secret")):
+                    response = {"type": "paired", "token": self.config["token"]}
+                else:
+                    response = {"type": "pair_denied"}
+                writer.write(json.dumps(response).encode() + b"\n")
+                await asyncio.wait_for(writer.drain(), 1)
+                return
+            token = hello.get("token")
+            if hello.get('type') != 'auth' or not isinstance(token, str) or not hmac.compare_digest(token.encode(), self.config['token'].encode()):
                 return
             if self.client is not None:return
             self.client=writer;self.last_seen=time.monotonic();owned=True
@@ -189,4 +202,4 @@ class Bridge:
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--config',default='/etc/pi-kvm/config.json');p.add_argument('--no-ui',action='store_true');args=p.parse_args()
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(message)s')
-    asyncio.run(Bridge(json.loads(Path(args.config).read_text()),not args.no_ui).run())
+    asyncio.run(Bridge(json.loads(Path(args.config).read_text()),not args.no_ui,args.config).run())
