@@ -194,7 +194,9 @@ The Rust preview includes a desktop sender for Windows, Linux, and macOS, and a 
 
 ### Run the Rust sender
 
-Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows). Close any other sender first because the Pi accepts one sender session at a time. The Rust sender can use your existing saved pairing and works with the Python receiver. Use **Settings** to change the address, redeem a new setup code, or enable MacBook modifier placement.
+Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows). Close any other sender first because the Pi accepts one sender session at a time. The Rust sender can use your existing saved pairing and works with the Python receiver. **Settings** shows **Pi paired** when a pairing is saved, even if the Pi is offline.
+
+On first launch, the app opens **Pair with Pi**. Use **Copy** to get the command for the Pi's terminal. Copy the setup code printed by that command, then use **Paste** and **Pair with Pi**. The app saves the pairing and takes you back to the main window. Use **Pi address** if automatic discovery is unavailable. If the Pi is still running the Python receiver, use `sudo python3 /opt/pi-kvm/pi/pair.py` for the setup code.
 
 On Windows, **Ctrl+Alt+F12** switches back to Local and forwarding can continue while the window is in the background. On Linux and macOS, keep the bridge window focused during forwarding and use **Escape** or **F12** to return to Local.
 

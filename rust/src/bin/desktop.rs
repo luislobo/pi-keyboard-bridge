@@ -27,6 +27,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "desktop/settings.rs"]
+mod settings;
+use settings::{Action as SettingsAction, Settings};
+
 #[cfg(windows)]
 #[path = "desktop/windows_input.rs"]
 mod windows_input;
@@ -38,12 +42,6 @@ const SIZE: (u32, u32) = (704, 420);
 const USE_USB: Area = Area(28, 154, 212, 44);
 const USE_LOCAL: Area = Area(252, 154, 200, 44);
 const SETTINGS: Area = Area(464, 154, 210, 44);
-const HOST: Area = Area(28, 112, 648, 42);
-const CODE: Area = Area(28, 190, 648, 42);
-const APPLY: Area = Area(28, 262, 212, 44);
-const SAVE: Area = Area(252, 262, 200, 44);
-const BACK: Area = Area(464, 262, 210, 44);
-const LAYOUT: Area = Area(28, 316, 648, 37);
 const BG: Color = Color::RGB(16, 24, 39);
 const FOREGROUND: Color = Color::RGB(232, 239, 250);
 const SECONDARY: Color = Color::RGB(174, 192, 215);
@@ -160,166 +158,6 @@ fn run_session(
         target: Target::Local,
     });
     Ok(())
-}
-
-struct Settings {
-    host: String,
-    code: String,
-    field: Field,
-    placement: bool,
-    message: String,
-    pending: Option<Receiver<Result<Config>>>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Field {
-    Host,
-    Code,
-}
-
-impl Settings {
-    fn new(config: Option<&Config>, message: String) -> Self {
-        Self {
-            host: config.map_or_else(|| "auto".into(), |c| c.host.clone()),
-            code: String::new(),
-            field: Field::Code,
-            placement: config.is_some_and(|c| c.mac_book_modifier_placement),
-            message,
-            pending: None,
-        }
-    }
-
-    fn input(&mut self) -> (&mut String, usize) {
-        match self.field {
-            Field::Host => (&mut self.host, 253),
-            Field::Code => (&mut self.code, 96),
-        }
-    }
-
-    fn append(&mut self, value: &str) {
-        let (input, limit) = self.input();
-        let remaining = limit.saturating_sub(input.len());
-        input.extend(value.chars().filter(char::is_ascii_graphic).take(remaining));
-    }
-
-    fn start_pair(&mut self) {
-        let (sender, result) = mpsc::sync_channel(1);
-        let host = self.host.clone();
-        let code = std::mem::take(&mut self.code);
-        thread::spawn(move || {
-            let _ = sender.send(client::pair(&host, &code));
-        });
-        self.pending = Some(result);
-        self.message = "Pairing with Pi...".into();
-    }
-
-    fn change(
-        &mut self,
-        event: &Event,
-        video: &sdl2::VideoSubsystem,
-        config: Option<&Config>,
-    ) -> Option<Option<Config>> {
-        if self.pending.is_some() {
-            return None;
-        }
-        match *event {
-            Event::MouseButtonDown {
-                mouse_btn: MouseButton::Left,
-                x,
-                y,
-                ..
-            } => {
-                let point = (x, y);
-                if HOST.contains_point(point) {
-                    self.field = Field::Host;
-                } else if CODE.contains_point(point) {
-                    self.field = Field::Code;
-                } else if APPLY.contains_point(point) {
-                    self.start_pair();
-                } else if SAVE.contains_point(point) {
-                    if let Some(config) = config {
-                        let mut config = config.clone();
-                        config.host = if self.host.trim().is_empty() {
-                            "auto".into()
-                        } else {
-                            self.host.trim().to_owned()
-                        };
-                        config.mac_book_modifier_placement = self.placement;
-                        return Some(Some(config));
-                    }
-                    self.message = "Pair this sender before saving.".into();
-                } else if BACK.contains_point(point) && config.is_some() {
-                    return Some(None);
-                } else if LAYOUT.contains_point(point) {
-                    self.placement = !self.placement;
-                }
-            }
-            Event::KeyDown {
-                keycode: Some(Keycode::Escape),
-                ..
-            } if config.is_some() => return Some(None),
-            Event::KeyDown {
-                keycode: Some(Keycode::Return),
-                ..
-            } if !self.code.is_empty() => self.start_pair(),
-            Event::KeyDown {
-                keycode: Some(Keycode::Tab),
-                ..
-            } => {
-                self.field = if self.field == Field::Host {
-                    Field::Code
-                } else {
-                    Field::Host
-                };
-            }
-            Event::KeyDown {
-                keycode: Some(Keycode::Backspace),
-                ..
-            } => {
-                self.input().0.pop();
-            }
-            Event::KeyDown {
-                keycode: Some(Keycode::A),
-                keymod,
-                ..
-            } if clipboard_shortcut(keymod) => self.input().0.clear(),
-            Event::KeyDown {
-                keycode: Some(Keycode::V),
-                keymod,
-                ..
-            } if clipboard_shortcut(keymod) => match video.clipboard().clipboard_text() {
-                Ok(value) => self.append(value.trim()),
-                Err(_) => {
-                    self.message = "Clipboard unavailable. Paste or type the setup code.".into()
-                }
-            },
-            Event::TextInput { ref text, .. } => self.append(text),
-            _ => {}
-        }
-        None
-    }
-
-    fn result(&mut self) -> Option<Config> {
-        let pending = self.pending.as_ref()?;
-        match pending.try_recv() {
-            Ok(Ok(mut config)) => {
-                config.mac_book_modifier_placement = self.placement;
-                self.pending = None;
-                Some(config)
-            }
-            Ok(Err(error)) => {
-                self.message = error.to_string();
-                self.pending = None;
-                None
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.message = "Pairing stopped. Generate another setup code.".into();
-                self.pending = None;
-                None
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
-        }
-    }
 }
 
 fn clipboard_shortcut(modifiers: Mod) -> bool {
@@ -495,7 +333,9 @@ fn run() -> Result<()> {
     let mut canvas = window.into_canvas().software().build()?;
     let mut events = sdl.event_pump()?;
     if smoke {
-        draw_settings(&mut canvas, &Settings::new(None, String::new()), false);
+        Settings::new(None, String::new()).draw(&mut canvas, false, false);
+        let config = Config::from_json(br#"{"Host":"auto","Token":"placeholder","CertificateSha256":"1111111111111111111111111111111111111111111111111111111111111111"}"#)?;
+        Settings::new(Some(&config), String::new()).draw(&mut canvas, true, true);
         draw_home(&mut canvas, &View::default(), false, false);
         return Ok(());
     }
@@ -513,9 +353,9 @@ fn run() -> Result<()> {
         Ok(config) => (Some(config), None),
         Err(error) => {
             let message = if client::is_missing(error.as_ref()) {
-                "Pair this sender with your Pi.".into()
+                String::new()
             } else {
-                error.to_string()
+                "Could not load your saved pairing. Pair this computer again.".into()
             };
             (None, Some(Settings::new(None, message)))
         }
@@ -536,13 +376,14 @@ fn run() -> Result<()> {
             link = config.clone().map(Link::start);
         }
         let snapshot = link.as_ref().map(Link::snapshot).unwrap_or_default();
-        let ready = snapshot
+        let connected = snapshot
             .last_status
             .is_some_and(|at| at.elapsed() < protocol::HEARTBEAT * 4)
             && snapshot
                 .status
                 .as_ref()
-                .is_some_and(|status| status.connected && status.ready);
+                .is_some_and(|status| status.connected);
+        let ready = connected && snapshot.status.as_ref().is_some_and(|status| status.ready);
         let target = snapshot
             .status
             .as_ref()
@@ -588,11 +429,12 @@ fn run() -> Result<()> {
             }
             if let Some(dialog) = &mut settings {
                 if let Some(action) = dialog.change(&event, &video, config.as_ref()) {
-                    if let Some(candidate) = action {
-                        saved = Some(candidate);
-                    } else {
-                        settings = None;
-                        video.text_input().stop();
+                    match action {
+                        SettingsAction::Save(candidate) => saved = Some(candidate),
+                        SettingsAction::Close => {
+                            settings = None;
+                            video.text_input().stop();
+                        }
                     }
                 }
                 continue;
@@ -710,7 +552,7 @@ fn run() -> Result<()> {
         }
         if !hidden && last_draw.elapsed() >= Duration::from_millis(33) {
             if let Some(settings) = &settings {
-                draw_settings(&mut canvas, settings, config.is_some());
+                settings.draw(&mut canvas, config.is_some(), connected);
             } else {
                 let mut visible = snapshot;
                 if let Some(error) = &capture_error {
@@ -741,7 +583,7 @@ fn save_settings(
         }
         Err(error) => {
             if let Some(settings) = settings {
-                settings.message = format!("Could not save settings: {error}");
+                settings.save_failed(candidate, error.as_ref());
             }
         }
     }
@@ -856,67 +698,5 @@ fn draw_home(canvas: &mut Canvas<Window>, view: &View, active: bool, ready: bool
         1,
         SECONDARY,
     );
-    canvas.present();
-}
-
-fn draw_settings(canvas: &mut Canvas<Window>, settings: &Settings, paired: bool) {
-    title(canvas, "Bridge settings");
-    text(
-        canvas,
-        28,
-        91,
-        "Pi address or auto for LAN discovery",
-        1,
-        SECONDARY,
-    );
-    text(
-        canvas,
-        28,
-        169,
-        "Pi setup code. Paste with Ctrl+V or Command+V.",
-        1,
-        SECONDARY,
-    );
-    let host: String = settings
-        .host
-        .chars()
-        .rev()
-        .take(72)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    for (area, field, value) in [
-        (HOST, Field::Host, host),
-        (CODE, Field::Code, "*".repeat(settings.code.len())),
-    ] {
-        let rect = area.rect();
-        surface(
-            canvas,
-            rect,
-            if field == settings.field {
-                Color::RGB(35, 65, 83)
-            } else {
-                Color::RGB(28, 40, 54)
-            },
-        );
-        text(canvas, rect.x() + 12, rect.y() + 16, &value, 1, FOREGROUND);
-    }
-    button(canvas, APPLY, "Pair with Pi", settings.pending.is_none());
-    button(canvas, SAVE, "Save", paired && settings.pending.is_none());
-    button(canvas, BACK, "Back", paired && settings.pending.is_none());
-    text(
-        canvas,
-        28,
-        331,
-        if settings.placement {
-            "[x] Use MacBook Option and Command placement"
-        } else {
-            "[ ] Use MacBook Option and Command placement"
-        },
-        1,
-        ACCENT,
-    );
-    text(canvas, 28, 376, &settings.message, 1, SECONDARY);
     canvas.present();
 }
