@@ -200,7 +200,7 @@ mod tests {
     fn existing_pairing_and_placement_round_trip() -> Result<()> {
         let json = serde_json::json!({
             "Token": "placeholder",
-            "CertificateSha256": ["AB"; 32].join(":")
+            "CertificateSha256": (["AB"; 32].join(":"))
         });
         let mut config = Config::from_json(&serde_json::to_vec(&json)?)?;
         assert_eq!((config.host.as_str(), config.port), ("auto", 24850));

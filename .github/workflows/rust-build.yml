@@ -35,6 +35,8 @@ jobs:
       - name: Build and test the desktop sender
         shell: bash
         working-directory: rust
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           cargo +stable fmt --check

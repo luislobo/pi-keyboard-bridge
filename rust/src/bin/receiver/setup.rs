@@ -24,6 +24,7 @@ const MOUSE: &str = "05010902a1010901a100050919012905150025019505750181029501750
 #[derive(Deserialize, Serialize)]
 pub struct ReceiverConfig {
     pub token: String,
+    #[serde(default = "default_port")]
     pub port: u16,
     #[serde(default = "default_bind")]
     pub bind: String,
@@ -36,12 +37,15 @@ pub struct ReceiverConfig {
 fn default_bind() -> String {
     "0.0.0.0".into()
 }
+fn default_port() -> u16 {
+    protocol::PORT
+}
 fn enabled() -> bool {
     true
 }
 
 impl ReceiverConfig {
-    fn load(path: &Path) -> Result<Self> {
+    pub(super) fn load(path: &Path) -> Result<Self> {
         let config: Self =
             serde_json::from_slice(&fs::read(path)?).map_err(|_| "Invalid Pi receiver config")?;
         if config.port == 0 || config.token.trim().is_empty() {
@@ -120,7 +124,7 @@ fn new_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn initialize(config: &Path) -> Result<()> {
+pub(super) fn initialize(config: &Path) -> Result<()> {
     if config.exists() {
         return Ok(());
     }
@@ -155,7 +159,7 @@ fn grant_path(config: &Path, secret: &[u8; 24]) -> PathBuf {
         .join(format!("{}.grant", hex::encode(Sha256::digest(secret))))
 }
 
-fn issue_code(config: &Path, receiver: &ReceiverConfig) -> Result<String> {
+pub(super) fn issue_code(config: &Path, receiver: &ReceiverConfig) -> Result<String> {
     let cert = CertificateDer::from_pem_file(&receiver.cert)?;
     let code = SetupCode {
         fingerprint: Sha256::digest(cert.as_ref()).into(),

@@ -126,8 +126,13 @@ impl<U: Usb> Bridge<U> {
                     .all(|x| x.unsigned_abs() <= 100_000) =>
             {
                 if self.target == Target::Usb && self.ready() {
-                    mouse_reports(buttons, [dx, dy, wheel, pan])
-                        .try_for_each(|report| self.usb.mouse(&report))
+                    let deadline = Instant::now() + Duration::from_millis(80);
+                    mouse_reports(buttons, [dx, dy, wheel, pan]).try_for_each(|report| {
+                        if Instant::now() >= deadline {
+                            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut));
+                        }
+                        self.usb.mouse(&report)
+                    })
                 } else {
                     Ok(())
                 }
@@ -400,5 +405,74 @@ mod tests {
         );
         assert_eq!(reports.iter().map(|r| r[5] as i8 as i32).sum::<i32>(), 200);
         assert_eq!(mouse_reports(0, [0; 4]).count(), 1);
+    }
+
+    #[cfg(feature = "client")]
+    #[test]
+    fn rust_sender_pairs_and_forwards_to_receiver_over_tls() -> Result<()> {
+        use crate::setup::{initialize, issue_code};
+        use pi_bridge::client;
+
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("config.json");
+        initialize(&path)?;
+        let mut config = ReceiverConfig::load(&path)?;
+        let tls = Arc::new(config.tls()?);
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        config.port = listener.local_addr()?.port();
+        let code = issue_code(&path, &config)?;
+        let bridge = Arc::new(Mutex::new(Bridge::new(FakeUsb {
+            attached: true,
+            ..FakeUsb::default()
+        })));
+        bridge.lock().unwrap().update();
+        let shared = Arc::clone(&bridge);
+        let server = thread::spawn(move || -> Result<()> {
+            let stop = AtomicBool::new(false);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            for _ in 0..3 {
+                let tcp = loop {
+                    match listener.accept() {
+                        Ok((tcp, _)) => break tcp,
+                        Err(e)
+                            if e.kind() == io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            thread::sleep(protocol::IO_POLL);
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                };
+                let _ = session(tcp, &path, &config.token, Arc::clone(&tls), &shared, &stop);
+            }
+            Ok(())
+        });
+
+        let paired = client::pair("127.0.0.1", &code)?;
+        assert!(client::pair("127.0.0.1", &code).is_err());
+        let mut wire = client::authenticate(&paired, None)?;
+        assert!(wire.wait::<Status>(protocol::HANDSHAKE)?.ready);
+        wire.send(&Command::Select {
+            target: Target::Usb,
+        })?;
+        assert_eq!(
+            wire.wait::<Status>(protocol::HANDSHAKE)?.target,
+            Target::Usb
+        );
+        let report = [0, 0, 4, 0, 0, 0, 0, 0];
+        wire.send(&Command::Key { report })?;
+        // The next status confirms the receiver processed the report before disconnect.
+        assert_eq!(
+            wire.wait::<Status>(protocol::HANDSHAKE)?.target,
+            Target::Usb
+        );
+        assert_eq!(bridge.lock().unwrap().usb.keys.last(), Some(&report));
+        drop(wire);
+        server.join().unwrap()?;
+        let state = bridge.lock().unwrap();
+        assert_eq!(state.target, Target::Local);
+        assert_eq!(state.usb.keys.last(), Some(&[0; 8]));
+        Ok(())
     }
 }

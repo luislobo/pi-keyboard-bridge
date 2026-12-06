@@ -25,6 +25,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+#[path = "desktop/windows_input.rs"]
+mod windows_input;
+
 const SIZE: (u32, u32) = (704, 420);
 const USE_USB: Area = Area(28, 154, 212, 44);
 const USE_LOCAL: Area = Area(252, 154, 200, 44);
@@ -55,6 +59,7 @@ impl Area {
 #[derive(Clone, Default)]
 struct View {
     status: Option<Status>,
+    last_status: Option<Instant>,
     message: String,
 }
 
@@ -75,13 +80,13 @@ impl Link {
             while !stop.load(Relaxed) {
                 *shared.lock().unwrap() = View {
                     message: "Connecting to Pi".into(),
-                    status: None,
+                    ..View::default()
                 };
                 while incoming.try_recv().is_ok() {}
                 if let Err(e) = run_session(&config, &incoming, &shared, &stop) {
                     *shared.lock().unwrap() = View {
                         message: e.to_string(),
-                        status: None,
+                        ..View::default()
                     };
                 }
                 for _ in 0..10 {
@@ -141,6 +146,7 @@ fn run_session(
             last_status = Instant::now();
             *shared.lock().unwrap() = View {
                 status: Some(status),
+                last_status: Some(last_status),
                 message: "Connected to Pi".into(),
             };
         }
@@ -320,6 +326,8 @@ struct Capture {
     keys: BTreeSet<u8>,
     buttons: u8,
     local_requested: bool,
+    #[cfg(windows)]
+    windows: Option<windows_input::WindowsInput>,
 }
 
 impl Capture {
@@ -329,17 +337,39 @@ impl Capture {
             keys: BTreeSet::new(),
             buttons: 0,
             local_requested: false,
+            #[cfg(windows)]
+            windows: None,
         }
     }
 
     fn set_active(&mut self, active: bool, mouse: &sdl2::mouse::MouseUtil) {
         if self.active != active {
             self.active = active;
-            mouse.set_relative_mouse_mode(active);
-            mouse.show_cursor(!active);
+            if !cfg!(windows) {
+                mouse.set_relative_mouse_mode(active);
+                mouse.show_cursor(!active);
+            }
+            #[cfg(windows)]
+            if !active {
+                self.windows = None;
+            }
             self.keys.clear();
             self.buttons = 0;
         }
+    }
+
+    fn start(
+        &mut self,
+        mouse: &sdl2::mouse::MouseUtil,
+        _link: &Link,
+        _placement: bool,
+    ) -> Result<()> {
+        #[cfg(windows)]
+        {
+            self.windows = Some(windows_input::WindowsInput::start(_link, _placement)?);
+        }
+        self.set_active(true, mouse);
+        Ok(())
     }
 
     fn local(&mut self, mouse: &sdl2::mouse::MouseUtil, link: &Link) {
@@ -485,6 +515,7 @@ fn run() -> Result<()> {
         video.text_input().stop();
     }
     let mut last_draw = Instant::now() - protocol::HEARTBEAT;
+    let mut capture_error = None;
     'app: loop {
         if link.as_ref().is_some_and(|link| link.stopped.load(Relaxed)) {
             capture.set_active(false, &mouse);
@@ -492,9 +523,12 @@ fn run() -> Result<()> {
         }
         let snapshot = link.as_ref().map(Link::snapshot).unwrap_or_default();
         let ready = snapshot
-            .status
-            .as_ref()
-            .is_some_and(|status| status.connected && status.ready);
+            .last_status
+            .is_some_and(|at| at.elapsed() < protocol::HEARTBEAT * 4)
+            && snapshot
+                .status
+                .as_ref()
+                .is_some_and(|status| status.connected && status.ready);
         let target = snapshot
             .status
             .as_ref()
@@ -502,7 +536,8 @@ fn run() -> Result<()> {
         if target == Target::Local {
             capture.local_requested = false;
         }
-        if !ready || target != Target::Usb || !focused || settings.is_some() {
+        let can_capture = cfg!(windows) || focused;
+        if !ready || target != Target::Usb || !can_capture || settings.is_some() {
             capture.set_active(false, &mouse);
         }
         let mut saved = None;
@@ -515,10 +550,11 @@ fn run() -> Result<()> {
                     ..
                 } => {
                     focused = false;
-                    if let Some(link) = &link {
-                        if capture.active || target == Target::Usb {
-                            capture.local(&mouse, link);
-                        }
+                    if !cfg!(windows)
+                        && (capture.active || target == Target::Usb)
+                        && let Some(link) = &link
+                    {
+                        capture.local(&mouse, link);
                     }
                 }
                 Event::Window {
@@ -575,7 +611,7 @@ fn run() -> Result<()> {
                         video.text_input().start();
                     }
                 }
-                _ if capture.active => capture.input(
+                _ if capture.active && !cfg!(windows) => capture.input(
                     link,
                     event,
                     config
@@ -592,26 +628,50 @@ fn run() -> Result<()> {
                 video.text_input().stop();
             }
         }
-        if focused
+        #[cfg(windows)]
+        if windows_input::WindowsInput::returned()
+            && let Some(link) = &link
+        {
+            capture.local(&mouse, link);
+        }
+        #[cfg(windows)]
+        let inputs_idle = windows_input::WindowsInput::idle();
+        #[cfg(not(windows))]
+        let inputs_idle = events.keyboard_state().pressed_scancodes().next().is_none()
+            && events
+                .mouse_state()
+                .pressed_mouse_buttons()
+                .next()
+                .is_none();
+        if can_capture
             && !capture.active
             && !capture.local_requested
             && ready
             && target == Target::Usb
             && settings.is_none()
-            && events.keyboard_state().pressed_scancodes().next().is_none()
-            && events
-                .mouse_state()
-                .pressed_mouse_buttons()
-                .next()
-                .is_none()
+            && inputs_idle
+            && let Some(link) = &link
         {
-            capture.set_active(true, &mouse);
+            let placement = config
+                .as_ref()
+                .is_some_and(|config| config.mac_book_modifier_placement);
+            match capture.start(&mouse, link, placement) {
+                Ok(()) => capture_error = None,
+                Err(error) => {
+                    capture_error = Some(format!("Capture unavailable: {error}"));
+                    capture.local(&mouse, link);
+                }
+            }
         }
         if last_draw.elapsed() >= Duration::from_millis(33) {
             if let Some(settings) = &settings {
                 draw_settings(&mut canvas, settings, config.is_some());
             } else {
-                draw_home(&mut canvas, &snapshot, capture.active, ready);
+                let mut visible = snapshot;
+                if let Some(error) = &capture_error {
+                    visible.message.clone_from(error);
+                }
+                draw_home(&mut canvas, &visible, capture.active, ready);
             }
             last_draw = Instant::now();
         }
@@ -731,7 +791,11 @@ fn draw_home(canvas: &mut Canvas<Window>, view: &View, active: bool, ready: bool
         canvas,
         28,
         275,
-        "Return sends input to USB. Escape or F12 returns to Local.",
+        if cfg!(windows) {
+            "Return sends input to USB. Ctrl+Alt+F12 returns to Local."
+        } else {
+            "Return sends input to USB. Escape or F12 returns to Local."
+        },
         1,
         SECONDARY,
     );
@@ -739,7 +803,11 @@ fn draw_home(canvas: &mut Canvas<Window>, view: &View, active: bool, ready: bool
         canvas,
         28,
         298,
-        "Keep this window focused while forwarding.",
+        if cfg!(windows) {
+            "Forwarding continues when this window is in the background."
+        } else {
+            "Keep this window focused while forwarding."
+        },
         1,
         SECONDARY,
     );
