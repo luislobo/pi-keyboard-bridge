@@ -710,6 +710,7 @@ dependencies = [
  "libc",
  "memmap2",
  "native-tls",
+ "png",
  "rcgen",
  "rppal",
  "rustls",

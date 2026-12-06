@@ -198,7 +198,7 @@ Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows).
 
 On Windows, **Ctrl+Alt+F12** switches back to Local and forwarding can continue while the window is in the background. On Linux and macOS, keep the bridge window focused during forwarding and use **Escape** or **F12** to return to Local.
 
-On Windows, closing or minimizing the window leaves the app running in the notification area. Click **Pi Keyboard Bridge** there to reopen it. Right-click the icon for **Use Local** or **Quit**. If the icon is hidden, open the tray overflow with the arrow next to the clock.
+On Windows, closing or minimizing the window leaves the app running in the notification area. Click the **lobo.ar wolf** to reopen it. Right-click for **Use Local** or **Quit**. If the icon is hidden, open the tray overflow with the arrow next to the clock. [Tray icon source](https://lobo.ar/favicon.png)
 
 ### Install the Rust receiver when ready to test
 

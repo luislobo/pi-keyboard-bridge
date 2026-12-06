@@ -1,5 +1,5 @@
-use font8x8::{BASIC_FONTS, UnicodeFonts};
 use pi_bridge::protocol::Result;
+use std::io::Cursor;
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -27,7 +27,7 @@ impl Tray {
         menu.append_items(&[&open, &local, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
             .with_icon(bridge_icon()?)
-            .with_tooltip("Pi Keyboard Bridge")
+            .with_tooltip("Pi Keyboard Bridge by lobo.ar")
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()?;
@@ -48,15 +48,15 @@ impl Tray {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
-                } if &id == self.icon.id() => Some(Action::Open),
+                } if id == *self.icon.id() => Some(Action::Open),
                 _ => None,
             });
         let choices = MenuEvent::receiver().try_iter().filter_map(|event| {
-            if &event.id == self.open.id() {
+            if event.id == *self.open.id() {
                 Some(Action::Open)
-            } else if &event.id == self.local.id() {
+            } else if event.id == *self.local.id() {
                 Some(Action::UseLocal)
-            } else if &event.id == self.quit.id() {
+            } else if event.id == *self.quit.id() {
                 Some(Action::Quit)
             } else {
                 None
@@ -67,22 +67,18 @@ impl Tray {
 }
 
 fn bridge_icon() -> Result<Icon> {
-    const SIZE: usize = 32;
-    let glyph = BASIC_FONTS.get('P').expect("Basic font includes P");
-    let mut pixels = [0; SIZE * SIZE * 4];
-    for y in 2..SIZE - 2 {
-        for x in 2..SIZE - 2 {
-            let on = (8..24).contains(&x)
-                && (8..24).contains(&y)
-                && glyph[(y - 8) / 2] & (1 << ((x - 8) / 2)) != 0;
-            let color = if on {
-                [118, 231, 200, 255]
-            } else {
-                [16, 24, 39, 255]
-            };
-            let start = (y * SIZE + x) * 4;
-            pixels[start..start + 4].copy_from_slice(&color);
-        }
+    let decoder = png::Decoder::new(Cursor::new(include_bytes!("lobo-ar.png")));
+    let mut reader = decoder.read_info()?;
+    let mut pixels = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or("Invalid lobo.ar icon size")?
+    ];
+    let frame = reader.next_frame(&mut pixels)?;
+    if frame.color_type != png::ColorType::Rgba || frame.bit_depth != png::BitDepth::Eight {
+        return Err("Expected an 8-bit RGBA lobo.ar icon".into());
     }
-    Ok(Icon::from_rgba(pixels.to_vec(), SIZE as u32, SIZE as u32)?)
+    pixels.truncate(frame.buffer_size());
+    Ok(Icon::from_rgba(pixels, frame.width, frame.height)?)
 }
