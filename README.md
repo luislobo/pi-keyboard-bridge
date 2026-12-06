@@ -202,10 +202,10 @@ Choose **Pair only** if the receiver is already installed. Use **Copy** to get t
 
 Continue from **New Pi** or select **Install Pi** from the pairing screen to download and install the Rust receiver on the Pi.
 
-- **Install SSH** opens a terminal on the sender with the Pi's hostname or IP address, SSH username, SSH port, and optional key file. OpenSSH handles the host key confirmation and password or passphrase prompts. The account needs permission to run `sudo` on the Pi. Linux requires a supported desktop terminal and OpenSSH.
+- **Install SSH** waits for the hostname you set in Imager, or an IP address you enter. It uses your SSH username, port, and optional key file. OpenSSH handles host key confirmation and password or passphrase prompts. The account needs permission to run `sudo` on the Pi. The app installs the receiver, reboots the Pi, pairs automatically, and verifies the new boot over the authenticated connection. Linux requires a supported desktop terminal and OpenSSH.
 - **Copy command** puts the same installation command on the clipboard. Run it in a terminal on the Pi, or paste it into an SSH session you already opened. It does not need the SSH fields filled in.
 
-The installer verifies the receiver download before running it and prints a setup code at the end. Copy the code back into **Pair with Pi**. Choose **No Waveshare screen or joystick** for a bare Pi. Enable USB device mode only when it still needs setup. Verify Wi-Fi and disconnect the hub's upstream USB adapter first, then reboot the Pi after installation.
+Both paths verify the receiver download before running it. The manual command prints a setup code you can paste into **Pair with Pi**. Choose **No Waveshare screen or joystick** for a bare Pi. Enable USB device mode when it still needs setup. Verify Wi-Fi and disconnect the hub's upstream USB adapter first. With the manual command, reboot afterward if you enabled USB device mode.
 
 On Windows, **Ctrl+Alt+F12** switches back to Local and forwarding can continue while the window is in the background. On Linux and macOS, keep the bridge window focused during forwarding and use **Escape** or **F12** to return to Local.
 

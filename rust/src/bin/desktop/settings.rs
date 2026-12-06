@@ -1,6 +1,6 @@
 use super::{
     ACCENT, Area, FOREGROUND, SECONDARY, button, clipboard_shortcut,
-    install::{InstallOptions, SshDetails},
+    install::{InstallOptions, SshDetails, Update},
     surface, text, title,
 };
 use pi_bridge::{
@@ -77,7 +77,7 @@ impl InstallForm {
         }
     }
 
-    fn launch(&self) -> Result<String> {
+    fn start(&self) -> Result<Receiver<Update>> {
         let [host, user, port, key] = &self.fields;
         SshDetails {
             host,
@@ -85,10 +85,10 @@ impl InstallForm {
             port,
             key,
         }
-        .launch(self.options)
+        .start(self.options)
     }
 
-    fn draw(&self, canvas: &mut Canvas<Window>) {
+    fn draw(&self, canvas: &mut Canvas<Window>, working: bool) {
         title(canvas, "Install on Pi");
         text(
             canvas,
@@ -102,7 +102,7 @@ impl InstallForm {
             canvas,
             28,
             111,
-            "Use SSH to install from here, or copy a command to run on the Pi.",
+            "SSH setup installs, reboots, and pairs the Pi automatically.",
             1,
             SECONDARY,
         );
@@ -146,11 +146,7 @@ impl InstallForm {
                 self.options.headless,
                 "No Waveshare screen or joystick",
             ),
-            (
-                USB_MODE,
-                self.options.prepare_usb,
-                "Enable USB mode (reboot later)",
-            ),
+            (USB_MODE, self.options.prepare_usb, "Enable USB device mode"),
         ] {
             let rect = area.rect();
             surface(canvas, rect, Color::RGB(28, 40, 54));
@@ -164,9 +160,9 @@ impl InstallForm {
                 FOREGROUND,
             );
         }
-        button(canvas, PRIMARY, "Install SSH", true);
-        button(canvas, ADDRESS, "Copy command", true);
-        button(canvas, SECONDARY_ACTION, "Back", true);
+        button(canvas, PRIMARY, "Install SSH", !working);
+        button(canvas, ADDRESS, "Copy command", !working);
+        button(canvas, SECONDARY_ACTION, "Back", !working);
     }
 }
 
@@ -182,6 +178,8 @@ pub struct Settings {
     placement: bool,
     message: String,
     pending: Option<Receiver<Result<Config>>>,
+    installing: Option<Receiver<Update>>,
+    verified_install: bool,
     save_retry: Option<Config>,
 }
 
@@ -199,6 +197,8 @@ impl Settings {
             placement: config.is_some_and(|config| config.mac_book_modifier_placement),
             message,
             pending: None,
+            installing: None,
+            verified_install: false,
             save_retry: None,
         }
     }
@@ -333,6 +333,7 @@ impl Settings {
             Page::Main(MainPage::Pair) => {
                 self.code.clear();
                 self.save_retry = None;
+                self.verified_install = false;
                 if let Some(config) = config {
                     self.host.clone_from(&config.host);
                 }
@@ -388,17 +389,10 @@ impl Settings {
         if let Page::Install(form) = &mut self.page {
             let reboot = form.options.prepare_usb;
             if PRIMARY.contains_point(point) {
-                match form.launch() {
-                    Ok(host) => {
-                        self.host = host;
-                        self.code.clear();
-                        self.open(MainPage::Pair);
-                        self.message =
-                            "Follow the terminal prompts, then paste the setup code here.".into();
-                        if reboot {
-                            self.message
-                                .push_str(" Reboot the Pi after pairing to enable USB mode.");
-                        }
+                match form.start() {
+                    Ok(updates) => {
+                        self.installing = Some(updates);
+                        self.message = "Looking for the Pi over SSH...".into();
                     }
                     Err(error) => self.message = format!("Could not start SSH. {error}"),
                 }
@@ -488,7 +482,7 @@ impl Settings {
         video: &VideoSubsystem,
         config: Option<&Config>,
     ) -> Option<Action> {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.is_installing() {
             return None;
         }
         match *event {
@@ -564,6 +558,30 @@ impl Settings {
     }
 
     pub fn result(&mut self) -> Option<Config> {
+        if let Some(installing) = &self.installing {
+            match installing.try_recv() {
+                Ok(Update::Progress(message)) => self.message = message,
+                Ok(Update::Finished(result)) => {
+                    self.installing = None;
+                    match result {
+                        Ok(mut config) => {
+                            config.mac_book_modifier_placement = self.placement;
+                            self.open(MainPage::Pair);
+                            self.verified_install = true;
+                            return Some(config);
+                        }
+                        Err(error) => self.message = error.to_string(),
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.installing = None;
+                    self.message =
+                        "Setup stopped. Check whether the Pi is online before retrying.".into();
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            return None;
+        }
         let pending = self.pending.as_ref()?;
         let config = match pending.try_recv() {
             Ok(Ok(mut config)) => {
@@ -582,6 +600,14 @@ impl Settings {
         };
         self.pending = None;
         config
+    }
+
+    pub fn is_installing(&self) -> bool {
+        self.installing.is_some()
+    }
+
+    pub fn verified_install(&self) -> bool {
+        self.verified_install
     }
 
     pub fn save_failed(&mut self, config: Config, error: &dyn std::error::Error) {
@@ -793,7 +819,7 @@ impl Settings {
                 button(canvas, PRIMARY, label, true);
                 button(canvas, SECONDARY_ACTION, "Back", true);
             }
-            Page::Install(form) => form.draw(canvas),
+            Page::Install(form) => form.draw(canvas, self.is_installing()),
         }
         // Long network or filesystem details wrap within the settings window.
         for (row, line) in wrap_status(&self.message).iter().enumerate() {

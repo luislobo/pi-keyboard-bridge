@@ -378,7 +378,11 @@ fn run() -> Result<()> {
     let mut last_draw = Instant::now() - protocol::HEARTBEAT;
     let mut capture_error = None;
     'app: loop {
-        if link.as_ref().is_some_and(|link| link.stopped.load(Relaxed)) {
+        let installing = settings.as_ref().is_some_and(Settings::is_installing);
+        if installing {
+            capture.set_active(false, &mouse);
+            link = None;
+        } else if link.as_ref().is_none_or(|link| link.stopped.load(Relaxed)) {
             capture.set_active(false, &mouse);
             link = config.clone().map(Link::start);
         }
@@ -585,8 +589,14 @@ fn save_settings(
     match candidate.save(path) {
         Ok(()) => {
             *link = Some(Link::start(candidate.clone()));
+            let verified = settings.as_ref().is_some_and(Settings::verified_install);
+            *settings = verified.then(|| {
+                Settings::new(
+                    Some(&candidate),
+                    "Receiver installed. Pairing and reboot verified.".into(),
+                )
+            });
             *config = Some(candidate);
-            *settings = None;
         }
         Err(error) => {
             if let Some(settings) = settings {
