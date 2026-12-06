@@ -3,6 +3,7 @@ use crate::setup::{ReceiverConfig, consume_code};
 use pi_bridge::protocol::{self, Command, PairReply, Result, Status, Target, Wire};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::{
+    fs,
     net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::{Path, PathBuf},
     sync::{
@@ -20,6 +21,7 @@ struct Bridge<U> {
     target: Target,
     pending_release: bool,
     fault: bool,
+    boot_id: Option<String>,
 }
 
 impl<U: Usb> Bridge<U> {
@@ -30,6 +32,10 @@ impl<U: Usb> Bridge<U> {
             target: Target::Local,
             pending_release: true,
             fault: false,
+            boot_id: fs::read_to_string("/proc/sys/kernel/random/boot_id")
+                .ok()
+                .map(|id| id.trim().to_owned())
+                .filter(|id| protocol::valid_boot_id(id)),
         }
     }
 
@@ -47,6 +53,7 @@ impl<U: Usb> Bridge<U> {
             } else {
                 String::new()
             },
+            boot_id: self.boot_id.clone(),
         }
     }
 
