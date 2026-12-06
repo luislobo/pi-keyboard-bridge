@@ -27,6 +27,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "desktop/install.rs"]
+mod install;
 #[path = "desktop/settings.rs"]
 mod settings;
 use settings::{Action as SettingsAction, Settings};

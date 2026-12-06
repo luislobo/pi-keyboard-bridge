@@ -196,7 +196,14 @@ The Rust preview includes a desktop sender for Windows, Linux, and macOS, and a 
 
 Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows). Close any other sender first because the Pi accepts one sender session at a time. The Rust sender can use your existing saved pairing and works with the Python receiver. **Settings** shows **Pi paired** when a pairing is saved, even if the Pi is offline.
 
-On first launch, the app opens **Pair with Pi**. Use **Copy** to get the command for the Pi's terminal. Copy the setup code printed by that command, then use **Paste** and **Pair with Pi**. The app saves the pairing and takes you back to the main window. Use **Pi address** if automatic discovery is unavailable. If the Pi is still running the Python receiver, use `sudo python3 /opt/pi-kvm/pi/pair.py` for the setup code.
+On first launch, the app opens **Pair with Pi**. If the receiver is already installed, use **Copy** to get the pairing command for the Pi's terminal. Copy its setup code, then use **Paste** and **Pair with Pi**. The app saves your pairing. Use **Pi address** when automatic discovery is unavailable. If the Pi is running the Python receiver, generate the code with `sudo python3 /opt/pi-kvm/pi/pair.py`.
+
+Choose **Install Pi** to install the Rust receiver on a Pi Zero W that already has 32-bit Raspberry Pi OS and network access.
+
+- **Install SSH** opens a terminal on the sender with the Pi's hostname or IP address, SSH username, SSH port, and optional key file. OpenSSH handles the host key confirmation and password or passphrase prompts. The account needs permission to run `sudo` on the Pi. Linux requires a supported desktop terminal and OpenSSH.
+- **Copy command** puts the same installation command on the clipboard. Run it in a terminal on the Pi, or paste it into an SSH session you already opened. It does not need the SSH fields filled in.
+
+The installer verifies the receiver download before running it and prints a setup code at the end. Copy the code back into **Pair with Pi**. Choose **No Waveshare screen or joystick** for a bare Pi. Enable USB device mode only when it still needs setup. Verify Wi-Fi and disconnect the hub's upstream USB adapter first, then reboot the Pi after installation.
 
 On Windows, **Ctrl+Alt+F12** switches back to Local and forwarding can continue while the window is in the background. On Linux and macOS, keep the bridge window focused during forwarding and use **Escape** or **F12** to return to Local.
 

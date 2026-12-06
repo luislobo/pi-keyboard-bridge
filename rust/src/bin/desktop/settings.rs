@@ -1,5 +1,7 @@
 use super::{
-    ACCENT, Area, FOREGROUND, SECONDARY, button, clipboard_shortcut, surface, text, title,
+    ACCENT, Area, FOREGROUND, SECONDARY, button, clipboard_shortcut,
+    install::{InstallOptions, SshDetails},
+    surface, text, title,
 };
 use pi_bridge::{
     client::{self, Config},
@@ -23,6 +25,15 @@ const COPY_COMMAND: Area = Area(546, 156, 130, 44);
 const PASTE: Area = Area(546, 245, 130, 44);
 const CODE: Area = Area(28, 245, 506, 44);
 const HOST: Area = Area(28, 167, 648, 42);
+const PAIR_ADDRESS: Area = Area(486, 83, 190, 37);
+const INSTALL_FIELDS: [Area; 4] = [
+    Area(28, 145, 295, 42),
+    Area(335, 145, 225, 42),
+    Area(572, 145, 104, 42),
+    Area(28, 220, 648, 42),
+];
+const HEADLESS: Area = Area(28, 272, 310, 34);
+const USB_MODE: Area = Area(350, 272, 326, 34);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MainPage {
@@ -33,6 +44,120 @@ enum MainPage {
 enum Page {
     Main(MainPage),
     Address { from: MainPage, draft: String },
+    Install(InstallForm),
+}
+
+struct InstallForm {
+    fields: [String; 4],
+    active: usize,
+    options: InstallOptions,
+}
+
+impl InstallForm {
+    fn new(host: &str) -> Self {
+        let host = if host.eq_ignore_ascii_case("auto") {
+            "raspberrypi.local"
+        } else {
+            host
+        };
+        Self {
+            fields: [host.into(), String::new(), "22".into(), String::new()],
+            active: 0,
+            options: InstallOptions::default(),
+        }
+    }
+
+    fn launch(&self) -> Result<String> {
+        let [host, user, port, key] = &self.fields;
+        SshDetails {
+            host,
+            user,
+            port,
+            key,
+        }
+        .launch(self.options)
+    }
+
+    fn draw(&self, canvas: &mut Canvas<Window>) {
+        title(canvas, "Install on Pi");
+        text(
+            canvas,
+            28,
+            91,
+            "Start with Raspberry Pi OS, a network connection, and SSH enabled.",
+            1,
+            SECONDARY,
+        );
+        text(
+            canvas,
+            28,
+            111,
+            "Use SSH to install from here, or copy a command to run on the Pi.",
+            1,
+            SECONDARY,
+        );
+        for (index, label) in [
+            "Pi IP or hostname",
+            "SSH username",
+            "SSH port",
+            "SSH private key file (optional)",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let area = INSTALL_FIELDS[index];
+            let rect = area.rect();
+            text(canvas, rect.x(), rect.y() - 15, label, 1, SECONDARY);
+            let value = &self.fields[index];
+            let capacity = (rect.width() as usize - 24) / 8;
+            let start = value
+                .char_indices()
+                .rev()
+                .nth(capacity - 1)
+                .map_or(0, |(index, _)| index);
+            let color = if self.active == index {
+                Color::RGB(35, 65, 83)
+            } else {
+                Color::RGB(28, 40, 54)
+            };
+            surface(canvas, rect, color);
+            text(
+                canvas,
+                rect.x() + 12,
+                rect.y() + 17,
+                &value[start..],
+                1,
+                FOREGROUND,
+            );
+        }
+        for (area, enabled, label) in [
+            (
+                HEADLESS,
+                self.options.headless,
+                "No Waveshare screen or joystick",
+            ),
+            (
+                USB_MODE,
+                self.options.prepare_usb,
+                "Enable USB device mode (reboot later)",
+            ),
+        ] {
+            let rect = area.rect();
+            surface(canvas, rect, Color::RGB(28, 40, 54));
+            let check = if enabled { "[x]" } else { "[ ]" };
+            text(
+                canvas,
+                rect.x() + 7,
+                rect.y() + 13,
+                &format!("{check} {label}"),
+                1,
+                FOREGROUND,
+            );
+        }
+        button(canvas, PRIMARY, "Install SSH", true);
+        button(canvas, ADDRESS, "Copy command", true);
+        button(canvas, SECONDARY_ACTION, "Back", true);
+    }
 }
 
 pub enum Action {
@@ -72,14 +197,29 @@ impl Settings {
         match &mut self.page {
             Page::Main(MainPage::Pair) if self.save_retry.is_none() => Some((&mut self.code, 96)),
             Page::Address { draft, .. } => Some((draft, 253)),
+            Page::Install(form) => Some((
+                &mut form.fields[form.active],
+                [253, 32, 5, 1024][form.active],
+            )),
             _ => None,
         }
     }
 
     fn append(&mut self, text: &str) {
+        let installer = matches!(&self.page, Page::Install(_));
         if let Some((input, limit)) = self.input() {
             let remaining = limit.saturating_sub(input.len());
-            input.extend(text.chars().filter(char::is_ascii_graphic).take(remaining));
+            input.extend(
+                text.chars()
+                    .filter(|c| {
+                        if installer {
+                            !c.is_control()
+                        } else {
+                            c.is_ascii_graphic()
+                        }
+                    })
+                    .take(remaining),
+            );
             self.message.clear();
         }
     }
@@ -147,6 +287,8 @@ impl Settings {
                     None
                 }
             }
+            // Start the installer only through the dedicated button.
+            Page::Install(_) => None,
         }
     }
 
@@ -170,6 +312,10 @@ impl Settings {
                 self.open(*from);
                 None
             }
+            Page::Install(_) => {
+                self.open(MainPage::Pair);
+                None
+            }
         }
     }
 
@@ -179,11 +325,54 @@ impl Settings {
         video: &VideoSubsystem,
         config: Option<&Config>,
     ) -> Option<Action> {
+        if let Page::Install(form) = &mut self.page {
+            if PRIMARY.contains_point(point) {
+                match form.launch() {
+                    Ok(host) => {
+                        self.host = host;
+                        self.open(MainPage::Pair);
+                        self.message =
+                            "Follow the terminal prompts, then paste the setup code here.".into();
+                    }
+                    Err(error) => self.message = format!("Could not start SSH. {error}"),
+                }
+            } else if ADDRESS.contains_point(point) {
+                if video
+                    .clipboard()
+                    .set_clipboard_text(&form.options.command())
+                    .is_ok()
+                {
+                    self.open(MainPage::Pair);
+                    self.message =
+                        "Install command copied. Run it on the Pi, then paste its setup code."
+                            .into();
+                } else {
+                    self.message =
+                        "Clipboard unavailable. Use Install SSH or try copying again.".into();
+                }
+            } else if SECONDARY_ACTION.contains_point(point) {
+                return self.back(config);
+            } else if HEADLESS.contains_point(point) {
+                form.options.headless = !form.options.headless;
+            } else if USB_MODE.contains_point(point) {
+                form.options.prepare_usb = !form.options.prepare_usb;
+            } else if let Some(index) = INSTALL_FIELDS
+                .iter()
+                .position(|area| area.contains_point(point))
+            {
+                form.active = index;
+            }
+            return None;
+        }
         if PRIMARY.contains_point(point) {
             return self.finish(config);
         }
         match &self.page {
-            Page::Main(page) if ADDRESS.contains_point(point) && self.save_retry.is_none() => {
+            Page::Main(page)
+                if self.save_retry.is_none()
+                    && ((*page == MainPage::Paired && ADDRESS.contains_point(point))
+                        || (*page == MainPage::Pair && PAIR_ADDRESS.contains_point(point))) =>
+            {
                 self.page = Page::Address {
                     from: *page,
                     draft: self.host.clone(),
@@ -192,6 +381,13 @@ impl Settings {
             }
             Page::Main(MainPage::Paired) if SECONDARY_ACTION.contains_point(point) => {
                 self.open(MainPage::Pair);
+            }
+            Page::Main(MainPage::Pair)
+                if self.save_retry.is_none() && ADDRESS.contains_point(point) =>
+            {
+                self.page = Page::Install(InstallForm::new(&self.host));
+                self.message =
+                    "OpenSSH prompts for the password or key passphrase in the terminal.".into();
             }
             Page::Main(MainPage::Paired) if LAYOUT.contains_point(point) => {
                 self.placement = !self.placement;
@@ -242,6 +438,24 @@ impl Settings {
                 repeat: false,
                 ..
             } => self.finish(config),
+            Event::KeyDown {
+                keycode: Some(Keycode::Tab),
+                keymod,
+                repeat: false,
+                ..
+            } => {
+                if let Page::Install(form) = &mut self.page {
+                    let step = if keymod
+                        .intersects(sdl2::keyboard::Mod::LSHIFTMOD | sdl2::keyboard::Mod::RSHIFTMOD)
+                    {
+                        3
+                    } else {
+                        1
+                    };
+                    form.active = (form.active + step) % INSTALL_FIELDS.len();
+                }
+                None
+            }
             Event::KeyDown {
                 keycode: Some(Keycode::Backspace),
                 ..
@@ -391,7 +605,8 @@ impl Settings {
                     text_box(canvas, CODE, &value);
                     button(canvas, PASTE, "Paste", self.pending.is_none());
                     button(canvas, PRIMARY, "Pair with Pi", self.pending.is_none());
-                    button(canvas, ADDRESS, "Pi address", self.pending.is_none());
+                    button(canvas, PAIR_ADDRESS, "Pi address", self.pending.is_none());
+                    button(canvas, ADDRESS, "Install Pi", self.pending.is_none());
                 }
                 if paired {
                     button(canvas, SECONDARY_ACTION, "Back", self.pending.is_none());
@@ -430,6 +645,7 @@ impl Settings {
                 button(canvas, PRIMARY, label, true);
                 button(canvas, SECONDARY_ACTION, "Back", true);
             }
+            Page::Install(form) => form.draw(canvas),
         }
         // Long network or filesystem details wrap within the settings window.
         for (row, line) in wrap_status(&self.message).iter().enumerate() {
