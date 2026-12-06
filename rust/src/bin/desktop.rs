@@ -337,7 +337,9 @@ fn run() -> Result<()> {
     if smoke {
         let mut initial = Settings::new(None, String::new());
         initial.draw(&mut canvas, false, false);
-        initial.show_install();
+        initial.show_new_pi();
+        initial.draw(&mut canvas, false, false);
+        initial.show_install(true);
         initial.draw(&mut canvas, false, false);
         let config = Config::from_json(br#"{"Host":"auto","Token":"placeholder","CertificateSha256":"1111111111111111111111111111111111111111111111111111111111111111"}"#)?;
         Settings::new(Some(&config), String::new()).draw(&mut canvas, true, true);

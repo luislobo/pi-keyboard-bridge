@@ -196,9 +196,11 @@ The Rust preview includes a desktop sender for Windows, Linux, and macOS, and a 
 
 Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows). Close any other sender first because the Pi accepts one sender session at a time. The Rust sender can use your existing saved pairing and works with the Python receiver. **Settings** shows **Pi paired** when a pairing is saved, even if the Pi is offline.
 
-On first launch, the app opens **Pair with Pi**. If the receiver is already installed, use **Copy** to get the pairing command for the Pi's terminal. Copy its setup code, then use **Paste** and **Pair with Pi**. The app saves your pairing. Use **Pi address** when automatic discovery is unavailable. If the Pi is running the Python receiver, generate the code with `sudo python3 /opt/pi-kvm/pi/pair.py`.
+On first launch, the app opens **Set up your Pi**. Choose **New Pi** for a blank microSD card. The guide walks you through Raspberry Pi OS Lite (32-bit), 2.4 GHz Wi-Fi, and SSH. After the Pi boots, continue to the bridge installer. [Raspberry Pi Imager and official setup instructions](https://www.raspberrypi.com/documentation/computers/getting-started.html#install-using-imager)
 
-Choose **Install Pi** to install the Rust receiver on a Pi Zero W that already has 32-bit Raspberry Pi OS and network access.
+Choose **Pair only** if the receiver is already installed. Use **Copy** to get the pairing command, then **Paste** and **Pair with Pi** after running it. The app saves your pairing. Use **Pi address** when automatic discovery is unavailable. If the Pi is running the Python receiver, generate the code with `sudo python3 /opt/pi-kvm/pi/pair.py`.
+
+Continue from **New Pi** or select **Install Pi** from the pairing screen to download and install the Rust receiver on the Pi.
 
 - **Install SSH** opens a terminal on the sender with the Pi's hostname or IP address, SSH username, SSH port, and optional key file. OpenSSH handles the host key confirmation and password or passphrase prompts. The account needs permission to run `sudo` on the Pi. Linux requires a supported desktop terminal and OpenSSH.
 - **Copy command** puts the same installation command on the clipboard. Run it in a terminal on the Pi, or paste it into an SSH session you already opened. It does not need the SSH fields filled in.

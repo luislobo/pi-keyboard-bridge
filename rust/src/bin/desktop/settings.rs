@@ -17,6 +17,7 @@ use std::{
 };
 
 const PAIR_COMMAND: &str = "sudo /opt/pi-kvm/bin/pi-bridge-pi pair";
+const IMAGER_URL: &str = "https://www.raspberrypi.com/software/";
 const LAYOUT: Area = Area(28, 191, 648, 42);
 const PRIMARY: Area = Area(28, 318, 220, 44);
 const ADDRESS: Area = Area(260, 318, 220, 44);
@@ -34,6 +35,8 @@ const INSTALL_FIELDS: [Area; 4] = [
 ];
 const HEADLESS: Area = Area(28, 272, 310, 34);
 const USB_MODE: Area = Area(350, 272, 326, 34);
+const NEW_PI: Area = Area(28, 164, 207, 44);
+const PAIR_ONLY: Area = Area(28, 232, 207, 44);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MainPage {
@@ -42,28 +45,35 @@ enum MainPage {
 }
 
 enum Page {
+    Welcome,
+    NewPi,
     Main(MainPage),
     Address { from: MainPage, draft: String },
     Install(InstallForm),
 }
 
 struct InstallForm {
+    fresh: bool,
     fields: [String; 4],
     active: usize,
     options: InstallOptions,
 }
 
 impl InstallForm {
-    fn new(host: &str) -> Self {
+    fn new(host: &str, fresh: bool) -> Self {
         let host = if host.eq_ignore_ascii_case("auto") {
             "raspberrypi.local"
         } else {
             host
         };
         Self {
+            fresh,
             fields: [host.into(), String::new(), "22".into(), String::new()],
             active: 0,
-            options: InstallOptions::default(),
+            options: InstallOptions {
+                prepare_usb: fresh,
+                ..InstallOptions::default()
+            },
         }
     }
 
@@ -84,7 +94,7 @@ impl InstallForm {
             canvas,
             28,
             91,
-            "Start with Raspberry Pi OS, a network connection, and SSH enabled.",
+            "The Pi downloads and verifies the receiver before installing it.",
             1,
             SECONDARY,
         );
@@ -178,12 +188,12 @@ pub struct Settings {
 impl Settings {
     pub fn new(config: Option<&Config>, message: String) -> Self {
         let page = if config.is_some() {
-            MainPage::Paired
+            Page::Main(MainPage::Paired)
         } else {
-            MainPage::Pair
+            Page::Welcome
         };
         Self {
-            page: Page::Main(page),
+            page,
             host: config.map_or_else(|| "auto".into(), |config| config.host.clone()),
             code: String::new(),
             placement: config.is_some_and(|config| config.mac_book_modifier_placement),
@@ -193,9 +203,14 @@ impl Settings {
         }
     }
 
-    pub fn show_install(&mut self) {
-        self.page = Page::Install(InstallForm::new(&self.host));
+    pub fn show_install(&mut self, fresh: bool) {
+        self.page = Page::Install(InstallForm::new(&self.host, fresh));
         self.message = "OpenSSH prompts for credentials in the terminal.".into();
+    }
+
+    pub fn show_new_pi(&mut self) {
+        self.page = Page::NewPi;
+        self.message.clear();
     }
 
     fn input(&mut self) -> Option<(&mut String, usize)> {
@@ -293,7 +308,7 @@ impl Settings {
                 }
             }
             // Start the installer only through the dedicated button.
-            Page::Install(_) => None,
+            Page::Welcome | Page::NewPi | Page::Install(_) => None,
         }
     }
 
@@ -304,21 +319,37 @@ impl Settings {
 
     fn back(&mut self, config: Option<&Config>) -> Option<Action> {
         match &self.page {
+            Page::Welcome if config.is_some() => {
+                self.open(MainPage::Paired);
+                None
+            }
+            Page::Welcome => None,
+            Page::NewPi => {
+                self.page = Page::Welcome;
+                self.message.clear();
+                None
+            }
             Page::Main(MainPage::Paired) => Some(Action::Close),
             Page::Main(MainPage::Pair) => {
-                let config = config?;
-                self.host.clone_from(&config.host);
                 self.code.clear();
                 self.save_retry = None;
-                self.open(MainPage::Paired);
+                if let Some(config) = config {
+                    self.host.clone_from(&config.host);
+                }
+                self.page = Page::Welcome;
+                self.message.clear();
                 None
             }
             Page::Address { from, .. } => {
                 self.open(*from);
                 None
             }
-            Page::Install(_) => {
-                self.open(MainPage::Pair);
+            Page::Install(form) => {
+                if form.fresh {
+                    self.show_new_pi();
+                } else {
+                    self.open(MainPage::Pair);
+                }
                 None
             }
         }
@@ -330,7 +361,32 @@ impl Settings {
         video: &VideoSubsystem,
         config: Option<&Config>,
     ) -> Option<Action> {
+        if matches!(self.page, Page::Welcome) {
+            if NEW_PI.contains_point(point) {
+                self.show_new_pi();
+            } else if PAIR_ONLY.contains_point(point) {
+                self.open(MainPage::Pair);
+            } else if SECONDARY_ACTION.contains_point(point) {
+                return self.back(config);
+            }
+            return None;
+        }
+        if matches!(self.page, Page::NewPi) {
+            if PRIMARY.contains_point(point) {
+                self.show_install(true);
+            } else if ADDRESS.contains_point(point) {
+                self.message = if video.clipboard().set_clipboard_text(IMAGER_URL).is_ok() {
+                    "Raspberry Pi Imager link copied.".into()
+                } else {
+                    "Open raspberrypi.com/software to get Raspberry Pi Imager.".into()
+                };
+            } else if SECONDARY_ACTION.contains_point(point) {
+                return self.back(config);
+            }
+            return None;
+        }
         if let Page::Install(form) = &mut self.page {
+            let reboot = form.options.prepare_usb;
             if PRIMARY.contains_point(point) {
                 match form.launch() {
                     Ok(host) => {
@@ -339,6 +395,10 @@ impl Settings {
                         self.open(MainPage::Pair);
                         self.message =
                             "Follow the terminal prompts, then paste the setup code here.".into();
+                        if reboot {
+                            self.message
+                                .push_str(" Reboot the Pi after pairing to enable USB mode.");
+                        }
                     }
                     Err(error) => self.message = format!("Could not start SSH. {error}"),
                 }
@@ -353,6 +413,10 @@ impl Settings {
                     self.message =
                         "Install command copied. Run it on the Pi, then paste its setup code."
                             .into();
+                    if reboot {
+                        self.message
+                            .push_str(" Reboot the Pi after pairing to enable USB mode.");
+                    }
                 } else {
                     self.message =
                         "Clipboard unavailable. Use Install SSH or try copying again.".into();
@@ -387,12 +451,13 @@ impl Settings {
                 self.message.clear();
             }
             Page::Main(MainPage::Paired) if SECONDARY_ACTION.contains_point(point) => {
-                self.open(MainPage::Pair);
+                self.page = Page::Welcome;
+                self.message.clear();
             }
             Page::Main(MainPage::Pair)
                 if self.save_retry.is_none() && ADDRESS.contains_point(point) =>
             {
-                self.show_install();
+                self.show_install(false);
             }
             Page::Main(MainPage::Paired) if LAYOUT.contains_point(point) => {
                 self.placement = !self.placement;
@@ -528,6 +593,86 @@ impl Settings {
 
     pub fn draw(&self, canvas: &mut Canvas<Window>, paired: bool, connected: bool) {
         match &self.page {
+            Page::Welcome => {
+                title(canvas, "Set up your Pi");
+                let status = if paired { "Pi paired" } else { "Pi not paired" };
+                text(canvas, 28, 94, status, 2, ACCENT);
+                button(canvas, NEW_PI, "New Pi", true);
+                text(
+                    canvas,
+                    251,
+                    181,
+                    "Prepare a microSD card and install the receiver.",
+                    1,
+                    FOREGROUND,
+                );
+                button(canvas, PAIR_ONLY, "Pair only", true);
+                text(
+                    canvas,
+                    251,
+                    249,
+                    "Use a setup code from a Pi with the receiver installed.",
+                    1,
+                    FOREGROUND,
+                );
+                if paired {
+                    button(canvas, SECONDARY_ACTION, "Back", true);
+                }
+            }
+            Page::NewPi => {
+                title(canvas, "Set up a new Pi");
+                text(
+                    canvas,
+                    28,
+                    93,
+                    "1. Write Raspberry Pi OS Lite (32-bit) to a microSD card in Imager.",
+                    1,
+                    FOREGROUND,
+                );
+                text(
+                    canvas,
+                    28,
+                    116,
+                    "   Choose your Pi Zero W and the correct card. Writing erases the card.",
+                    1,
+                    SECONDARY,
+                );
+                text(
+                    canvas,
+                    28,
+                    160,
+                    "2. In Imager, enter a hostname, username, password, and 2.4 GHz Wi-Fi.",
+                    1,
+                    FOREGROUND,
+                );
+                text(
+                    canvas,
+                    28,
+                    183,
+                    "   Enable SSH before writing the card.",
+                    1,
+                    SECONDARY,
+                );
+                text(
+                    canvas,
+                    28,
+                    225,
+                    "3. Insert the card, power the Pi, and wait for it to join Wi-Fi.",
+                    1,
+                    FOREGROUND,
+                );
+                text(
+                    canvas,
+                    28,
+                    248,
+                    "   Then continue to download and install the receiver on the Pi.",
+                    1,
+                    SECONDARY,
+                );
+                button(canvas, PRIMARY, "Continue", true);
+                button(canvas, ADDRESS, "Copy link", true);
+                button(canvas, SECONDARY_ACTION, "Back", true);
+            }
             Page::Main(MainPage::Paired) => {
                 title(canvas, "Settings");
                 text(canvas, 28, 96, "Pi paired", 2, ACCENT);
@@ -613,9 +758,7 @@ impl Settings {
                     button(canvas, PAIR_ADDRESS, "Pi address", self.pending.is_none());
                     button(canvas, ADDRESS, "Install Pi", self.pending.is_none());
                 }
-                if paired {
-                    button(canvas, SECONDARY_ACTION, "Back", self.pending.is_none());
-                }
+                button(canvas, SECONDARY_ACTION, "Back", self.pending.is_none());
             }
             Page::Address { from, draft } => {
                 title(canvas, "Pi address");
@@ -709,7 +852,15 @@ mod tests {
     #[test]
     fn unpaired_starts_with_guidance_and_network_changes_do_not_start_pairing() {
         let mut settings = Settings::new(None, String::new());
-        assert!(matches!(settings.page, Page::Main(MainPage::Pair)));
+        assert!(matches!(settings.page, Page::Welcome));
+        settings.show_new_pi();
+        assert!(matches!(settings.page, Page::NewPi));
+        settings.show_install(true);
+        assert!(matches!(&settings.page, Page::Install(form) if form.options.prepare_usb));
+        assert!(settings.finish(None).is_none());
+        assert!(settings.back(None).is_none());
+        assert!(matches!(settings.page, Page::NewPi));
+        settings.open(MainPage::Pair);
         assert!(settings.finish(None).is_none());
         assert!(settings.message.contains("full setup code"));
         assert!(settings.pending.is_none());
