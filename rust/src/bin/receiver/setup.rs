@@ -57,12 +57,9 @@ impl ReceiverConfig {
         let certs = CertificateDer::pem_file_iter(&self.cert)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let key = PrivateKeyDer::from_pem_file(&self.key)?;
-        Ok(
-            ServerConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
-                .with_safe_default_protocol_versions()?
-                .with_no_client_auth()
-                .with_single_cert(certs, key)?,
-        )
+        Ok(ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)?)
     }
 }
 
@@ -89,6 +86,8 @@ pub fn run() -> Result<()> {
         Ok(())
     } else if action == "gadget" {
         gadget()
+    } else if action == "enable-usb-device" {
+        enable_usb_device()
     } else if action == "init" {
         initialize(&config)
     } else if action == "install" && config == Path::new(CONFIG) {
@@ -99,7 +98,7 @@ pub fn run() -> Result<()> {
 }
 
 fn usage() -> Result<()> {
-    Err("Usage: pi-bridge-pi serve|pair|init [--config FILE] [--headless]  |  gadget  |  install [--headless]".into())
+    Err("Usage: pi-bridge-pi serve|pair|init [--config FILE] [--headless]  |  gadget  |  enable-usb-device  |  install [--headless]".into())
 }
 
 fn directory(config: &Path) -> &Path {
@@ -201,6 +200,79 @@ fn checked(command: &str, args: &[&str]) -> Result<()> {
     if !status.success() {
         return Err(format!("{command} failed with {status}").into());
     }
+    Ok(())
+}
+
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let permissions = fs::metadata(path)?.permissions();
+    let mut temp = tempfile::NamedTempFile::new_in(directory(path))?;
+    temp.write_all(bytes)?;
+    temp.as_file().set_permissions(permissions)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+fn enable_usb_device() -> Result<()> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("Run enable-usb-device as root on the Pi".into());
+    }
+    let wireless = Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "dev", "wlan0"])
+        .output()?;
+    if !wireless.status.success()
+        || !String::from_utf8_lossy(&wireless.stdout)
+            .split_whitespace()
+            .any(|field| field == "inet")
+    {
+        return Err("wlan0 has no IPv4 address. Confirm Wi-Fi SSH access first".into());
+    }
+    for usb in fs::read_dir("/sys/bus/usb/devices")?.flatten() {
+        let vendor = fs::read_to_string(usb.path().join("idVendor")).unwrap_or_default();
+        let product = fs::read_to_string(usb.path().join("idProduct")).unwrap_or_default();
+        if matches!(
+            (vendor.trim(), product.trim()),
+            ("1a40", "0101") | ("0bda", "8152")
+        ) {
+            return Err(
+                "Unplug the USB hub or Ethernet adapter from the Pi data port first".into(),
+            );
+        }
+    }
+    let boot = ["/boot/firmware/config.txt", "/boot/config.txt"]
+        .into_iter()
+        .map(Path::new)
+        .find(|path| path.is_file())
+        .ok_or("Could not locate the Pi boot configuration")?;
+    let modules = Path::new("/etc/modules");
+    let boot_text = fs::read_to_string(boot)?;
+    let module_text = fs::read_to_string(modules)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let backup = PathBuf::from(format!("/var/backups/pi-kvm/usb-device-{stamp}"));
+    private_directory(&backup)?;
+    fs::copy(boot, backup.join("config.txt"))?;
+    fs::copy(modules, backup.join("modules"))?;
+    if !boot_text
+        .lines()
+        .any(|line| line.trim() == "dtoverlay=dwc2,dr_mode=peripheral")
+    {
+        replace_file(
+            boot,
+            format!("{boot_text}\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n").as_bytes(),
+        )?;
+    }
+    if !module_text
+        .lines()
+        .any(|line| line.trim() == "libcomposite")
+    {
+        replace_file(modules, format!("{module_text}\nlibcomposite\n").as_bytes())?;
+    }
+    println!(
+        "USB device mode prepared. Reboot to apply it. Backups: {}",
+        backup.display()
+    );
     Ok(())
 }
 

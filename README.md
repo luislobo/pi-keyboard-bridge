@@ -190,9 +190,38 @@ Setup codes, exported `config.json` files, pairing tokens, and the Pi's TLS priv
 
 ## Rust migration
 
-The experimental Rust crate shares the sender's saved pairing format, LAN discovery, TLS certificate pinning, and modifier mapping. Its command-line probe authenticates and reports connection and USB readiness. Use the desktop apps for keyboard and mouse forwarding.
+The Rust preview includes a desktop sender for Windows, Linux, and macOS, and a receiver for the original Raspberry Pi Zero W. Download the archives from a successful [Rust desktop and Pi builds](https://github.com/luislobo/pi-keyboard-bridge/actions/workflows/rust-build.yml) run. The existing versioned downloads remain available for hardware rollback.
 
-Build from the repository root with stable Rust and Cargo. Linux builds require the OpenSSL development headers.
+### Run the Rust sender
+
+Extract the archive for your OS and run `pi-bridge-desktop` (`.exe` on Windows). Close any other sender first because the Pi accepts one sender session at a time. The Rust sender can use your existing saved pairing and works with the Python receiver. Use **Settings** to change the address, redeem a new setup code, or enable MacBook modifier placement.
+
+On Windows, **Ctrl+Alt+F12** switches back to Local and forwarding can continue while the window is in the background. On Linux and macOS, keep the bridge window focused during forwarding and use **Escape** or **F12** to return to Local.
+
+### Install the Rust receiver when ready to test
+
+Copy the extracted ARMv6 `pi-bridge-pi` executable to the Pi and run these commands over SSH.
+
+```sh
+chmod +x pi-bridge-pi
+sudo ./pi-bridge-pi install
+sudo /opt/pi-kvm/bin/pi-bridge-pi pair
+```
+
+The installer preserves the existing Pi config, certificate, and pairing token. It backs up any previous Bridge systemd units and reports the backup directory. For rollback, restore the backed-up units in `/etc/systemd/system/`, run `sudo systemctl daemon-reload`, and restart `pi-kvm-gadget.service` and `pi-kvm.service`.
+
+The LCD still uses the existing Waveshare framebuffer driver. Use `install --headless` without the LCD and joystick. On a fresh Pi that still needs USB peripheral mode, verify SSH over Wi-Fi and disconnect the hub's data link before running `sudo ./pi-bridge-pi enable-usb-device` and rebooting. An existing USB peripheral setup can be reused.
+
+### Build from source
+
+Use stable Rust and Cargo. Desktop builds also use CMake to bundle SDL2. On Linux, install OpenSSL development headers and your desktop's X11 or Wayland development libraries. Run the following from the repository root. Build the receiver command on Linux or use the ARMv6 archive from CI.
+
+```sh
+cargo build --locked --manifest-path rust/Cargo.toml --release --features desktop --bin pi-bridge-desktop
+cargo build --locked --manifest-path rust/Cargo.toml --release --no-default-features --features receiver --bin pi-bridge-pi
+```
+
+The optional command-line probe authenticates and reports USB readiness. It opens a short-lived session, so close the sender first. Append an IP address or hostname to override the configured host, or append `auto` for LAN discovery.
 
 ```powershell
 cargo run --locked --manifest-path rust/Cargo.toml -- probe "$env:LOCALAPPDATA/PiKeyboardBridge/config.json"
@@ -204,8 +233,6 @@ cargo run --locked --manifest-path rust/Cargo.toml -- probe "${XDG_CONFIG_HOME:-
 # macOS
 cargo run --locked --manifest-path rust/Cargo.toml -- probe "$HOME/Library/Application Support/PiKeyboardBridge/config.json"
 ```
-
-Close the desktop sender first. The Pi accepts one authenticated sender at a time. Append an IP address or hostname to override the saved host for that probe, or append `auto` to try LAN discovery. The probe opens a short-lived session and leaves the saved pairing file intact.
 
 ## Checks and releases
 
