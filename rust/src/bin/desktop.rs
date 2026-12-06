@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 use pi_bridge::{
     client::{self, Config},
@@ -28,6 +30,9 @@ use std::{
 #[cfg(windows)]
 #[path = "desktop/windows_input.rs"]
 mod windows_input;
+#[cfg(windows)]
+#[path = "desktop/windows_tray.rs"]
+mod windows_tray;
 
 const SIZE: (u32, u32) = (704, 420);
 const USE_USB: Area = Area(28, 154, 212, 44);
@@ -494,6 +499,15 @@ fn run() -> Result<()> {
         draw_home(&mut canvas, &View::default(), false, false);
         return Ok(());
     }
+    #[cfg(windows)]
+    let tray = windows_tray::Tray::new().ok().filter(|_| {
+        // SDL otherwise adds Quit after Close when this is the only visible window.
+        sdl2::hint::set("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
+    });
+    #[cfg(windows)]
+    let mut hidden = false;
+    #[cfg(not(windows))]
+    let hidden = false;
 
     let (mut config, mut settings) = match Config::load(&path) {
         Ok(config) => (Some(config), None),
@@ -545,6 +559,15 @@ fn run() -> Result<()> {
         for event in events.poll_iter() {
             match event {
                 Event::Quit { .. } => break 'app,
+                #[cfg(windows)]
+                Event::Window {
+                    win_event: WindowEvent::Close | WindowEvent::Minimized,
+                    ..
+                } if tray.is_some() => {
+                    canvas.window_mut().hide();
+                    hidden = true;
+                    continue;
+                }
                 Event::Window {
                     win_event: WindowEvent::FocusLost,
                     ..
@@ -621,6 +644,28 @@ fn run() -> Result<()> {
                 _ => {}
             }
         }
+        #[cfg(windows)]
+        if let Some(tray) = &tray {
+            for action in tray.actions() {
+                match action {
+                    windows_tray::Action::Open => {
+                        let window = canvas.window_mut();
+                        if hidden {
+                            window.show();
+                            window.restore();
+                            hidden = false;
+                        }
+                        window.raise();
+                    }
+                    windows_tray::Action::UseLocal => {
+                        if let Some(link) = &link {
+                            capture.local(&mouse, link);
+                        }
+                    }
+                    windows_tray::Action::Quit => break 'app,
+                }
+            }
+        }
         saved = saved.or_else(|| settings.as_mut().and_then(Settings::result));
         if let Some(candidate) = saved {
             save_settings(&path, candidate, &mut config, &mut settings, &mut link);
@@ -663,7 +708,7 @@ fn run() -> Result<()> {
                 }
             }
         }
-        if last_draw.elapsed() >= Duration::from_millis(33) {
+        if !hidden && last_draw.elapsed() >= Duration::from_millis(33) {
             if let Some(settings) = &settings {
                 draw_settings(&mut canvas, settings, config.is_some());
             } else {

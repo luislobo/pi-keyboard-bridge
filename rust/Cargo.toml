@@ -8,7 +8,7 @@ default-run = "pi-bridge"
 [features]
 default = ["client"]
 client = ["dep:native-tls"]
-desktop = ["client", "dep:sdl2", "dep:font8x8", "dep:windows-sys"]
+desktop = ["client", "dep:sdl2", "dep:font8x8", "dep:tray-icon", "dep:windows-sys"]
 receiver = ["dep:ctrlc", "dep:font8x8", "dep:libc", "dep:memmap2", "dep:rcgen", "dep:rppal", "dep:rustls"]
 
 [[bin]]
@@ -48,4 +48,5 @@ rppal = { version = "0.22", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.28", default-features = false, optional = true }
 windows-sys = { version = "0.61", optional = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
