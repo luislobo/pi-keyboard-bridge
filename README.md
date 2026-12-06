@@ -188,6 +188,25 @@ To restore host mode, stop/disable `pi-kvm` and `pi-kvm-gadget`, restore `/var/b
 
 Setup codes, exported `config.json` files, pairing tokens, and the Pi's TLS private key are private. Keep them out of Git, screenshots, and issue reports. If a credential is exposed, rotate it on the Pi and pair the affected clients again. Removing a value from the latest commit leaves it in any earlier commits.
 
+## Rust migration
+
+The experimental Rust crate shares the sender's saved pairing format, LAN discovery, TLS certificate pinning, and modifier mapping. Its command-line probe authenticates and reports connection and USB readiness. Use the desktop apps for keyboard and mouse forwarding.
+
+Build from the repository root with stable Rust and Cargo. Linux builds require the OpenSSL development headers.
+
+```powershell
+cargo run --locked --manifest-path rust/Cargo.toml -- probe "$env:LOCALAPPDATA/PiKeyboardBridge/config.json"
+```
+
+```bash
+# Linux
+cargo run --locked --manifest-path rust/Cargo.toml -- probe "${XDG_CONFIG_HOME:-$HOME/.config}/PiKeyboardBridge/config.json"
+# macOS
+cargo run --locked --manifest-path rust/Cargo.toml -- probe "$HOME/Library/Application Support/PiKeyboardBridge/config.json"
+```
+
+Close the desktop sender first. The Pi accepts one authenticated sender at a time. Append an IP address or hostname to override the saved host for that probe, or append `auto` to try LAN discovery. The probe opens a short-lived session and leaves the saved pairing file intact.
+
 ## Checks and releases
 
 [GitHub Actions](https://github.com/luislobo/pi-keyboard-bridge/actions) scans Git history for credentials, runs the Pi tests, and builds and checks the portable desktop executables on pushes to `main`, pull requests to `main`, and manual runs. Each successful build uploads its executable or archive and SHA-256 checksum.

@@ -49,6 +49,31 @@ jobs:
           python -m compileall -q .
           for script in *.sh; do bash -n "$script"; done
 
+  rust:
+    name: Rust protocol checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the Rust migration crate
+        working-directory: rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          cargo +stable fmt --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+          cargo +stable test --locked
+      - name: Test against the current Pi receiver
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable build --locked --manifest-path rust/Cargo.toml
+          python3 rust/test_receiver.py rust/target/debug/pi-bridge
+
   windows:
     name: Windows x64 portable build
     runs-on: windows-2025
