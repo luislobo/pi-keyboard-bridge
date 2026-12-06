@@ -8,7 +8,7 @@ use pi_bridge::{
 };
 use sdl2::{
     event::{Event, WindowEvent},
-    keyboard::{Keycode, Mod, Scancode},
+    keyboard::{Mod, Scancode},
     mouse::{MouseButton, MouseWheelDirection},
     pixels::Color,
     rect::Rect,

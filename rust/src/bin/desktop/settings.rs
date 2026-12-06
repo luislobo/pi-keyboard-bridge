@@ -6,12 +6,8 @@ use pi_bridge::{
     protocol::{Result, SetupCode},
 };
 use sdl2::{
-    event::Event,
-    keyboard::Keycode,
-    mouse::MouseButton,
-    pixels::Color,
-    render::Canvas,
-    video::{VideoSubsystem, Window},
+    VideoSubsystem, event::Event, keyboard::Keycode, mouse::MouseButton, pixels::Color,
+    render::Canvas, video::Window,
 };
 use std::{
     sync::mpsc::{self, Receiver},
