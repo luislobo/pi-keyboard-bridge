@@ -53,7 +53,7 @@ impl SshDetails<'_> {
         ]);
         let mut terminal = launch_terminal(dir.path(), &args)?;
         // The interactive terminal removes these files after OpenSSH exits.
-        dir.keep();
+        let _ = dir.keep();
         std::thread::spawn(move || {
             let _ = terminal.wait();
         });

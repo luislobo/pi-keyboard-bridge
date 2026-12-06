@@ -335,7 +335,10 @@ fn run() -> Result<()> {
     let mut canvas = window.into_canvas().software().build()?;
     let mut events = sdl.event_pump()?;
     if smoke {
-        Settings::new(None, String::new()).draw(&mut canvas, false, false);
+        let mut initial = Settings::new(None, String::new());
+        initial.draw(&mut canvas, false, false);
+        initial.show_install();
+        initial.draw(&mut canvas, false, false);
         let config = Config::from_json(br#"{"Host":"auto","Token":"placeholder","CertificateSha256":"1111111111111111111111111111111111111111111111111111111111111111"}"#)?;
         Settings::new(Some(&config), String::new()).draw(&mut canvas, true, true);
         draw_home(&mut canvas, &View::default(), false, false);

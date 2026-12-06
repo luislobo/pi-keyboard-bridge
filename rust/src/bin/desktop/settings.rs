@@ -139,7 +139,7 @@ impl InstallForm {
             (
                 USB_MODE,
                 self.options.prepare_usb,
-                "Enable USB device mode (reboot later)",
+                "Enable USB mode (reboot later)",
             ),
         ] {
             let rect = area.rect();
@@ -191,6 +191,11 @@ impl Settings {
             pending: None,
             save_retry: None,
         }
+    }
+
+    pub fn show_install(&mut self) {
+        self.page = Page::Install(InstallForm::new(&self.host));
+        self.message = "OpenSSH prompts for credentials in the terminal.".into();
     }
 
     fn input(&mut self) -> Option<(&mut String, usize)> {
@@ -330,6 +335,7 @@ impl Settings {
                 match form.launch() {
                     Ok(host) => {
                         self.host = host;
+                        self.code.clear();
                         self.open(MainPage::Pair);
                         self.message =
                             "Follow the terminal prompts, then paste the setup code here.".into();
@@ -342,6 +348,7 @@ impl Settings {
                     .set_clipboard_text(&form.options.command())
                     .is_ok()
                 {
+                    self.code.clear();
                     self.open(MainPage::Pair);
                     self.message =
                         "Install command copied. Run it on the Pi, then paste its setup code."
@@ -385,9 +392,7 @@ impl Settings {
             Page::Main(MainPage::Pair)
                 if self.save_retry.is_none() && ADDRESS.contains_point(point) =>
             {
-                self.page = Page::Install(InstallForm::new(&self.host));
-                self.message =
-                    "OpenSSH prompts for the password or key passphrase in the terminal.".into();
+                self.show_install();
             }
             Page::Main(MainPage::Paired) if LAYOUT.contains_point(point) => {
                 self.placement = !self.placement;
