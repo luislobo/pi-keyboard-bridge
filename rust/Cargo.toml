@@ -3,11 +3,46 @@ name = "pi-bridge"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "pi-bridge"
+
+[features]
+default = ["client"]
+client = ["dep:native-tls"]
+desktop = ["client", "dep:sdl2", "dep:font8x8"]
+receiver = ["dep:ctrlc", "dep:font8x8", "dep:libc", "dep:memmap2", "dep:rcgen", "dep:rppal", "dep:rustls"]
+
+[[bin]]
+name = "pi-bridge"
+path = "src/main.rs"
+required-features = ["client"]
+
+[[bin]]
+name = "pi-bridge-desktop"
+path = "src/bin/desktop.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "pi-bridge-pi"
+path = "src/bin/pi.rs"
+required-features = ["receiver"]
 
 [dependencies]
 getrandom = "0.3"
 hex = "0.4"
-native-tls = "0.2"
+base64 = "0.22"
+font8x8 = { version = "0.3", optional = true }
+native-tls = { version = "0.2", optional = true }
+sdl2 = { version = "0.38", features = ["bundled", "static-link"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+subtle = "2"
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ctrlc = { version = "3", features = ["termination"], optional = true }
+libc = { version = "0.2", optional = true }
+memmap2 = { version = "0.9", optional = true }
+rcgen = { version = "0.14", optional = true }
+rppal = { version = "0.22", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"], optional = true }

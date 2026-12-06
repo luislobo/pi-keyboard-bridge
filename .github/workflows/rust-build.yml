@@ -1,0 +1,101 @@
+name: Rust desktop and Pi builds
+
+on:
+  push:
+    branches: [main, rust-migration]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Rust sender (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, target: windows-x64, executable: pi-bridge-desktop.exe}
+          - {runner: ubuntu-22.04, target: linux-x64, executable: pi-bridge-desktop}
+          - {runner: macos-15, target: macos-arm64, executable: pi-bridge-desktop}
+          - {runner: macos-15-intel, target: macos-x64, executable: pi-bridge-desktop}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Linux desktop build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev
+      - name: Build and test the desktop sender
+        shell: bash
+        working-directory: rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          cargo +stable fmt --check
+          cargo +stable clippy --locked --features desktop --all-targets -- -D warnings
+          cargo +stable test --locked --features desktop
+          cargo +stable build --locked --release --features desktop --bin pi-bridge-desktop
+          SDL_VIDEODRIVER=dummy "./target/release/${{ matrix.executable }}" --smoke-test
+          mkdir -p upload
+          tar -czf "upload/PiKeyboardBridge-rust-${{ matrix.target }}.tar.gz" -C target/release "${{ matrix.executable }}"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PiKeyboardBridge-rust-${{ matrix.target }}
+          path: rust/upload/
+          if-no-files-found: error
+
+  receiver:
+    name: Rust receiver and Pi Zero W ARMv6 build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the Rust receiver
+        working-directory: rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          cargo +stable clippy --locked --features receiver --all-targets -- -D warnings
+          cargo +stable test --locked --features receiver
+      - name: Set up the ARMv6 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+          python3 -m pip install --target "$RUNNER_TEMP/zig" ziglang==0.15.2
+          archive=cargo-zigbuild-x86_64-unknown-linux-musl.tar.xz
+          root=https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -O "$root/$archive"
+          curl --fail --silent --show-error --location --retry 3 -O "$root/$archive.sha256"
+          sha256sum --check "$archive.sha256"
+          tar -xJf "$archive"
+          zigbuild=$(find "$RUNNER_TEMP" -name cargo-zigbuild -type f -print -quit)
+          test -n "$zigbuild"
+          dirname "$zigbuild" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/zig/ziglang" >> "$GITHUB_PATH"
+          rustup target add --toolchain stable arm-unknown-linux-musleabihf
+      - name: Cross-build and run the receiver on an emulated ARM1176
+        working-directory: rust
+        env:
+          CFLAGS_arm_unknown_linux_musleabihf: -march=armv6 -mfpu=vfp -mfloat-abi=hard
+        run: |
+          cargo +stable zigbuild --locked --release --target arm-unknown-linux-musleabihf --no-default-features --features receiver --bin pi-bridge-pi
+          binary=target/arm-unknown-linux-musleabihf/release/pi-bridge-pi
+          qemu-arm -cpu arm1176 "$binary" init --config "$RUNNER_TEMP/pi-bridge-smoke/config.json"
+          # Verify setup code generation without printing a credential.
+          code=$(qemu-arm -cpu arm1176 "$binary" pair --config "$RUNNER_TEMP/pi-bridge-smoke/config.json")
+          [[ "$code" == PIKB1.* ]] && [[ "${#code}" == 84 ]]
+          mkdir -p upload
+          tar -czf upload/PiKeyboardBridge-rust-pi-zero-w-armv6.tar.gz -C "$(dirname "$binary")" pi-bridge-pi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PiKeyboardBridge-rust-pi-zero-w-armv6
+          path: rust/upload/
+          if-no-files-found: error

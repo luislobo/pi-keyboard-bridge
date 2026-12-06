@@ -1,5 +1,5 @@
 use pi_bridge::{Config, probe};
-use std::{env, error::Error, fs, process::ExitCode};
+use std::{env, fs, process::ExitCode};
 
 fn main() -> ExitCode {
     match run() {
@@ -11,7 +11,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
+fn run() -> pi_bridge::protocol::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let usage = "Usage: pi-bridge probe CONFIG [HOST]";
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
