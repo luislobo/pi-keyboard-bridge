@@ -12,8 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const RECEIVER_URL: &str = "https://github.com/luislobo/pi-keyboard-bridge/releases/download/rust-pi-receiver-preview-2/pi-bridge-pi-armv6";
-const RECEIVER_SHA256: &str = "6dd2e37b58a0cf945248692fa05d05f0ad57eb8c94ae44ebd843a6c315672e02";
+const RECEIVER_URL: &str = "https://github.com/luislobo/pi-keyboard-bridge/releases/download/rust-pi-receiver-preview-3/pi-bridge-pi-armv6";
+const RECEIVER_SHA256: &str = "d414ee03504ba16ac12c4a5ab1d6ad96f876313f950d67195acf4879ddb2ad10";
 const RESULT_PREFIX: &str = "PIBRIDGE_INSTALLED ";
 const RETRY: Duration = Duration::from_secs(1);
 const STABLE_BOOT: Duration = Duration::from_secs(5);
