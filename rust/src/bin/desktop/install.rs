@@ -16,6 +16,7 @@ const RECEIVER_URL: &str = "https://github.com/luislobo/pi-keyboard-bridge/relea
 const RECEIVER_SHA256: &str = "6dd2e37b58a0cf945248692fa05d05f0ad57eb8c94ae44ebd843a6c315672e02";
 const RESULT_PREFIX: &str = "PIBRIDGE_INSTALLED ";
 const RETRY: Duration = Duration::from_secs(1);
+const STABLE_BOOT: Duration = Duration::from_secs(5);
 
 pub enum Update {
     Progress(String),
@@ -232,9 +233,10 @@ fn automate(
         sender,
         "Pi paired. Checking that the receiver is running after reboot.".into(),
     )?;
+    let mut stable_since = None;
     loop {
-        if client::probe(&candidate, None).is_ok_and(|status| verified_reboot(&status, boot_before))
-        {
+        let status = client::probe(&candidate, None).ok();
+        if stable_reboot(&mut stable_since, status, boot_before, Instant::now()) {
             return Ok(candidate);
         }
         if Instant::now() >= deadline {
@@ -304,6 +306,28 @@ fn verified_reboot(status: &Status, boot_before: &str) -> bool {
         && status.boot_id.as_deref().is_some_and(|boot| {
             protocol::valid_boot_id(boot) && !boot.eq_ignore_ascii_case(boot_before)
         })
+}
+
+fn stable_reboot(
+    stable_since: &mut Option<(String, Instant)>,
+    status: Option<Status>,
+    boot_before: &str,
+    now: Instant,
+) -> bool {
+    let Some(boot) = status
+        .filter(|status| verified_reboot(status, boot_before))
+        .and_then(|status| status.boot_id)
+    else {
+        *stable_since = None;
+        return false;
+    };
+    if let Some((current, since)) = stable_since
+        && *current == boot
+    {
+        return now.duration_since(*since) >= STABLE_BOOT;
+    }
+    *stable_since = Some((boot, now));
+    false
 }
 
 fn expand_key(value: &str) -> Result<PathBuf> {
@@ -497,5 +521,34 @@ mod tests {
         assert!(verified_reboot(&status, boot));
         status.connected = false;
         assert!(!verified_reboot(&status, boot));
+    }
+
+    #[test]
+    fn temporary_post_boot_connection_does_not_verify_setup() {
+        let old = "a12e5d3b-f151-45a3-b171-1209c2082d42";
+        let status = Status {
+            target: protocol::Target::Local,
+            ready: false,
+            connected: true,
+            fault: String::new(),
+            boot_id: Some("40ad6f21-f151-45a3-b171-62213154af44".into()),
+        };
+        let mut seen = None;
+        let first = Instant::now();
+        assert!(!stable_reboot(&mut seen, Some(status.clone()), old, first));
+        assert!(!stable_reboot(&mut seen, None, old, first + RETRY));
+        let recovered = first + STABLE_BOOT;
+        assert!(!stable_reboot(
+            &mut seen,
+            Some(status.clone()),
+            old,
+            recovered
+        ));
+        assert!(stable_reboot(
+            &mut seen,
+            Some(status),
+            old,
+            recovered + STABLE_BOOT
+        ));
     }
 }

@@ -382,7 +382,7 @@ fn install(headless: bool) -> Result<()> {
         bridge_unit,
         format!(
             "[Unit]\nDescription=Pi Keyboard Bridge receiver\nWants=network-online.target pi-kvm-gadget.service\nAfter=network-online.target pi-kvm-gadget.service rc-local.service\n\
-         [Service]\nExecStart={INSTALL} serve{mode}\nRestart=on-failure\nRestartSec=3\nTimeoutStopSec=5\nUMask=0077\n\
+         [Service]\nExecStart={INSTALL} serve{mode}\nRestart=always\nRestartSec=3\nTimeoutStopSec=5\nUMask=0077\n\
          NoNewPrivileges=yes\nProtectHome=yes\nProtectSystem=full\nReadWritePaths=/etc/pi-kvm/pairing\n\
          [Install]\nWantedBy=multi-user.target\n"
         ),

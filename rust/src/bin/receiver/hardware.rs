@@ -227,6 +227,7 @@ impl Display {
         let terminal = OpenOptions::new()
             .read(true)
             .write(true)
+            .custom_flags(libc::O_NOCTTY) // Keep getty's console hangups out of the receiver.
             .open("/dev/tty1")
             .ok()
             .filter(|tty| unsafe { libc::ioctl(tty.as_raw_fd(), 0x4b3a, 1) } == 0);
